@@ -317,12 +317,18 @@ class _CEPlan:
         if not self.use_graph or torch.cuda.is_current_stream_capturing():
             return self._run_eager(inputs, copy_out=not zero_copy)
         if self.graph is None:
-            if self.coalesce_inputs:
-                batch, sequence, heads, dim = inputs[0].shape
-                self.staging = inputs[0].new_empty(3 * batch, sequence, heads, dim)
-                self.static_inputs = self.staging.view(3, batch, sequence, heads, dim).unbind(0)
-            else:
-                self.static_inputs = tuple(torch.empty_like(x, memory_format=torch.contiguous_format) for x in inputs)
+            # A real inference call may create this plan before an outer
+            # graph's no-grad warmup reuses it. Fixed inputs must be writable
+            # from both contexts, without converting or copying them again.
+            with torch.inference_mode(False):
+                if self.coalesce_inputs:
+                    batch, sequence, heads, dim = inputs[0].shape
+                    self.staging = inputs[0].new_empty(3 * batch, sequence, heads, dim)
+                    self.static_inputs = self.staging.view(3, batch, sequence, heads, dim).unbind(0)
+                else:
+                    self.static_inputs = tuple(
+                        torch.empty_like(x, memory_format=torch.contiguous_format) for x in inputs
+                    )
             capture_stream = torch.cuda.Stream(device=self.shared.device)
             capture_stream.wait_stream(self.current)
             with torch.cuda.stream(capture_stream):
