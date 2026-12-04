@@ -229,6 +229,20 @@ def _get_symm_buffer(
         return buffer
 
 
+def a2a_permute_graph_resources(device: torch.device) -> tuple:
+    """Retain native CE addresses and copy resources for a captured graph.
+
+    Growth replaces a workspace; graphs referencing the previous allocation
+    keep it alive through their normal bounded cache lifetime.
+    """
+    return tuple(
+        resource
+        for (owner_device, _), workspace in _SYMM_WORKSPACES.items()
+        if owner_device == device
+        for resource in (workspace, *workspace.ce_plans.values())
+    )
+
+
 def clear_a2a_permute_workspaces() -> None:
     """Release cached symmetric-memory workspaces during worker shutdown."""
     npu_transport = sys.modules.get("vllm_omni.diffusion.distributed.ulysses_symmetric_memory_npu")

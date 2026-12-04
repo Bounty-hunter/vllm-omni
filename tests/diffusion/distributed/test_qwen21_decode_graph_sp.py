@@ -3,6 +3,7 @@
 """Qwen decode graphs preserve Ulysses hooks, prefix ownership and real-layer learning."""
 
 import gc
+from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -85,36 +86,45 @@ def _worker(rank, init_method, mode):
         hook = model.transformer_blocks[0].register_forward_pre_hook(lambda *_: python_blocks.append(1))
 
         def run(inputs, cache, use_graph=True):
-            model._decode_graph_manager = manager if use_graph else None
-            with set_forward_context(omni_diffusion_config=config):
+            # Disabling replay must retain the same stream owner as graph mode.
+            caller = torch.cuda.current_stream()
+            with ExitStack() as stack, set_forward_context(omni_diffusion_config=config):
+                if not use_graph:
+                    stack.enter_context(patch.object(manager, "try_decode", return_value=None))
                 ctx = get_forward_context()
                 ctx.sp_plan_hooks_applied = True
                 output = model(**inputs, kv_cache=cache, return_dict=False)[0]
                 assert getattr(ctx, "_sp_shard_depth", 0) == 0
                 assert not getattr(ctx, "_sp_equal_pad_stack", [])
-            model._decode_graph_manager = manager
+            assert torch.cuda.current_stream() == caller
             return output
 
         with torch.inference_mode():
-            for request in range(2):
+            # Grow the native pool, then reuse an older captured shape. Its
+            # old CE addresses must survive growth without recapture.
+            for request, width in enumerate((64, 64, 128, 64)):
+                rows = 64 * width
                 cache: list[dict[str, dict[str, torch.Tensor]]] = [{} for _ in model.transformer_blocks]
                 inputs = dict(
-                    hidden_states=torch.randn(1, 64 + 4096, 4, device=device, dtype=torch.bfloat16),
+                    hidden_states=torch.randn(1, 64 + rows, 4, device=device, dtype=torch.bfloat16),
                     encoder_hidden_states=torch.randn(1, 4 + 16, 8, device=device, dtype=torch.bfloat16),
                     encoder_hidden_states_mask=None,
                     timestep=torch.ones(1, device=device, dtype=torch.bfloat16),
-                    img_shapes=[[(1, 8, 8), (1, 64, 64)]],
-                    img_mask=torch.tensor([[False] * 4 + [True] * (16 + 1024)], device=device),
+                    img_shapes=[[(1, 8, 8), (1, 64, width)]],
+                    img_mask=torch.tensor([[False] * 4 + [True] * (16 + rows // 4)], device=device),
                 )
                 with head_policy.request_head_overlap(pipeline):
                     run(inputs, cache)  # One real prefix prefill.
-                    inputs["hidden_states"] = inputs["hidden_states"][:, -4096:].contiguous()
+                    inputs["hidden_states"] = inputs["hidden_states"][:, -rows:].contiguous()
                     for step in range(16):
                         inputs["hidden_states"].mul_(0.99)
                         inputs["timestep"].mul_(0.9)
                         actual = run(inputs, cache).clone()
-                    entry = next(e for e in manager.entries.values() if e is not None)
+                    layout = tuple(inputs["img_shapes"][0])
+                    entry = next(e for key, e in manager.entries.items() if key[3] == layout and e is not None)
                     assert entry.graph is not None and entry.replays > 1
+                    if mode != "auto":
+                        assert entry.captures == 1 and entry.keep_alive
                     before = len(python_blocks), entry.captures, entry.replays
                     actual = run(inputs, cache).clone()
                     assert (len(python_blocks), entry.captures, entry.replays) == (

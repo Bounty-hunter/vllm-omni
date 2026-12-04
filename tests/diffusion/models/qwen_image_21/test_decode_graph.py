@@ -135,6 +135,24 @@ def test_sp_registration_uses_local_projected_rows_and_rejects_padding(graph_cas
 
 
 @pytest.mark.cpu
+def test_sp_agreement_stays_on_cpu_under_default_device_context(graph_case, monkeypatch):
+    from vllm_omni.diffusion.distributed import parallel_state
+
+    manager, _, _ = graph_case
+    manager.sequence_parallel = True
+    group = object()
+    monkeypatch.setattr(parallel_state, "get_sp_group", lambda: SimpleNamespace(cpu_group=group))
+
+    def reduce(status, *, op, group):
+        assert status.device.type == "cpu"
+
+    monkeypatch.setattr(torch.distributed, "all_reduce", reduce)
+    with torch.device("meta"):
+        assert manager._agree(True)
+        assert not manager._agree(False)
+
+
+@pytest.mark.cpu
 def test_peer_allocation_failure_discards_successful_local_entry(graph_case, monkeypatch):
     manager, device, cleanup = graph_case
     cache = make_cache(device, 1.0)

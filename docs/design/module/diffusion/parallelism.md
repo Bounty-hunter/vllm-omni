@@ -213,6 +213,11 @@ layouts visited by the current component have a final decision, including native
 fallback. Its existing decode-graph manager then captures the local blocks and
 normalization; input sharding and output gather retain their normal Python SP
 scope outside capture. Neither capture warmup nor replay samples head policies.
+The SP transformer uses one non-default compute stream from its first real
+forward, including eager fallback, warmup and capture. Caller/compute dependencies
+are joined once per component, not per layer; native CE plans keep their existing
+single-stream contract. Each graph retains the native CE allocation and copy
+resources it captured so later pool growth cannot invalidate its addresses.
 Head-workspace preparation, eviction and failure retire graphs before their
 referenced buffers; prefix storage and request ownership survive invalidation.
 Ring, padded Ulysses targets and the manager's other unsupported configurations

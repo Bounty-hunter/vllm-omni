@@ -58,6 +58,7 @@ import math
 import weakref
 from collections import OrderedDict
 from contextlib import nullcontext
+from functools import wraps
 from typing import TYPE_CHECKING
 
 import torch
@@ -71,6 +72,28 @@ if TYPE_CHECKING:
     )
 
 logger = init_logger(__name__)
+
+
+def on_decode_stream(forward):
+    """Keep SP eager calls, graph preparation and replay on one compute stream."""
+
+    @wraps(forward)
+    def wrapped(model, *args, **kwargs):
+        manager = model._decode_graph_manager
+        if manager is None or not manager.sequence_parallel or not manager.eligible():
+            return forward(model, *args, **kwargs)
+        caller = torch.cuda.current_stream()
+        if manager.stream is None:
+            manager.stream = torch.cuda.Stream()
+        stream = manager.stream
+        stream.wait_stream(caller)
+        try:
+            with torch.cuda.stream(stream):
+                return forward(model, *args, **kwargs)
+        finally:
+            caller.wait_stream(stream)
+
+    return wrapped
 
 
 def _dynamic_lora_wrappers_present(module: torch.nn.Module) -> bool:
@@ -135,6 +158,7 @@ class QwenImage21DecodeGraphEntry:
         self.captures = 0
         self.replays = 0
         self.policy_generation = None
+        self.keep_alive: tuple = ()
         self.prefix_sources: list[tuple[weakref.ReferenceType[torch.Tensor], int | None]] = []
 
     def refresh_prefix(self, kv_cache: list[dict[str, dict[str, torch.Tensor]]]) -> None:
@@ -163,7 +187,9 @@ class QwenImage21DecodeGraphEntry:
         idempotent.
         """
         caller_stream = torch.cuda.current_stream()
-        side = torch.cuda.Stream()
+        # SP owns a non-default stream from its first real forward. The CE
+        # workspace and cached copy plans must stay bound to that same stream.
+        side = caller_stream if self.sequence_parallel else torch.cuda.Stream()
         side.wait_stream(caller_stream)
         try:
             with torch.cuda.stream(side), torch.inference_mode(False), torch.no_grad():
@@ -187,11 +213,17 @@ class QwenImage21DecodeGraphEntry:
             # capture_end can also raise before restoration. Keep an outer
             # stream context so the eager fallback runs on the caller's stream.
             with torch.cuda.stream(caller_stream), torch.inference_mode(False), torch.no_grad():
-                with torch.cuda.graph(graph):
+                with torch.cuda.graph(graph, stream=caller_stream if self.sequence_parallel else None):
                     self.output = body()
         finally:
             torch._C._cuda_clearCublasWorkspaces()
         self.graph = graph
+        if self.sequence_parallel:
+            from vllm_omni.diffusion.distributed.a2a_permute import a2a_permute_graph_resources
+
+            # Later requests may grow the native CE pool. Captured addresses
+            # and event/transport resources must live until this graph retires.
+            self.keep_alive = a2a_permute_graph_resources(self.hidden.device)
         self.captures += 1
 
 
@@ -224,6 +256,7 @@ class QwenImage21DecodeGraphManager:
         self._static_eligible: bool | None = None
         parallel = getattr(model, "parallel_config", None)
         self.sequence_parallel = (getattr(parallel, "sequence_parallel_size", None) or 1) > 1
+        self.stream: torch.cuda.Stream | None = None
 
     def _agree(self, ready: bool) -> bool:
         if not self.sequence_parallel:
@@ -231,7 +264,7 @@ class QwenImage21DecodeGraphManager:
         from vllm_omni.diffusion.distributed.parallel_state import get_sp_group
 
         group = get_sp_group().cpu_group
-        status = torch.tensor(int(ready), dtype=torch.int32)
+        status = torch.tensor(int(ready), dtype=torch.int32, device="cpu")
         torch.distributed.all_reduce(status, op=torch.distributed.ReduceOp.MIN, group=group)
         return bool(status.item())
 
@@ -241,6 +274,7 @@ class QwenImage21DecodeGraphManager:
             if entry is not None:
                 entry.graph = entry.output = None
                 entry.policy_generation = None
+                entry.keep_alive = ()
 
     # ── eligibility ──
 
@@ -501,6 +535,7 @@ class QwenImage21DecodeGraphManager:
                 return None
             if entry.policy_generation != policy.generation:
                 entry.graph = entry.output = None
+                entry.keep_alive = ()
 
         entry.hidden.copy_(hidden_states[:, -entry.target_tokens :])
         entry.timestep.copy_(timestep)
