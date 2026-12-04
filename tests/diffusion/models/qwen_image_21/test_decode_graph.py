@@ -103,6 +103,63 @@ def decode(manager, cache, layout=(1, 2, 2)):
 
 
 @pytest.mark.cpu
+def test_lora_guard_reuses_scan_until_external_state_changes(graph_case, monkeypatch):
+    from vllm_omni.diffusion.graph import invalidate_denoise_graphs
+
+    manager, device, _ = graph_case
+    cache = make_cache(device, 1.0)
+    scans = []
+    wrappers = False
+
+    def scan(model):
+        scans.append(model)
+        return wrappers
+
+    monkeypatch.setattr(decode_graph, "_dynamic_lora_wrappers_present", scan)
+    register(manager, cache)
+    for _ in range(7):
+        decode(manager, cache)
+    assert len(scans) == 1
+    assert manager.entries
+
+    # Installing/activating an adapter must prevent replay of an existing graph.
+    wrappers = True
+    invalidate_denoise_graphs("LoRA adapter activated")
+    assert decode(manager, cache) is None
+    assert not manager.entries
+    assert not manager._owners
+    for _ in range(7):
+        assert decode(manager, cache) is None
+    assert len(scans) == 2
+
+    # Closing the manager restores base layers and allows a fresh registration.
+    wrappers = False
+    invalidate_denoise_graphs("LoRA manager closed")
+    register(manager, cache)
+    assert manager.entries
+    assert len(scans) == 3
+
+    # Weight changes without wrappers must also retire capture-time buffers.
+    invalidate_denoise_graphs("merged weights changed")
+    assert decode(manager, cache) is None
+    assert not manager.entries
+    assert len(scans) == 4
+
+
+@pytest.mark.cpu
+def test_prefill_rechecks_externally_installed_lora(graph_case, monkeypatch):
+    manager, device, _ = graph_case
+    cache = make_cache(device, 1.0)
+    monkeypatch.setattr(decode_graph, "_dynamic_lora_wrappers_present", lambda model: False)
+    register(manager, cache)
+    assert manager.entries
+    monkeypatch.setattr(decode_graph, "_dynamic_lora_wrappers_present", lambda model: True)
+    register(manager, make_cache(device, 2.0))
+    assert not manager.entries
+    assert not manager._owners
+
+
+@pytest.mark.cpu
 def test_sp_registration_uses_local_projected_rows_and_rejects_padding(graph_case, monkeypatch):
     manager, device, _ = graph_case
     manager.sequence_parallel = True

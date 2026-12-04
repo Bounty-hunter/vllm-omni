@@ -228,6 +228,18 @@ Ring, padded Ulysses targets and the manager's other unsupported configurations
 stay eager. Cross-request graph retention uses the existing opt-in
 `--cuda-graph-persistent-decode` and bounded cache. Query rows are never subdivided.
 
+Qwen decode checks dynamic LoRA wrappers at prefill and when the existing denoise
+graph invalidation generation changes (adapter activation, rollback or close),
+rather than scanning all modules every step. A generation change retires local
+graphs even if no wrappers remain. External code changing modules between decode
+steps must call `invalidate_denoise_graphs`, just as for generic denoise graphs.
+SP text-mask validation is reused only within pipeline-owned request/CFG geometry,
+for the same tensor identity and mutation version. Replacements and new requests
+are validated again; plain caller caches keep checking each call. Inference masks
+have no version counter and follow the existing immutable-prefix contract: replace
+the tensor or discard the request cache when changing the prefix. Validation holds
+only a weak reference, so it cannot retain request tensors after cancellation.
+
 ## Safe-change guide
 
 Test topology validation, single-rank execution, affected parallel modes,

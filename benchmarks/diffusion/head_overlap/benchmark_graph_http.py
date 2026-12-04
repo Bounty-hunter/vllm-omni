@@ -109,6 +109,9 @@ def main():
     parser.add_argument("--execution", choices=("graph", "eager"), required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--profile", action="store_true", help="Trace one extra request per shape after measurements")
+    parser.add_argument(
+        "--profile-stack", action="store_true", help="Include Python stacks in the separate trace request"
+    )
     args = parser.parse_args()
     if os.environ.get("VLLM_OMNI_PACKED_QKV") != "1":
         parser.error("Set VLLM_OMNI_PACKED_QKV=1 for every comparison")
@@ -129,7 +132,7 @@ def main():
             "torch_profiler_dir": str(case / "traces"),
             "torch_profiler_use_gzip": True,
             "torch_profiler_record_shapes": False,
-            "torch_profiler_with_stack": True,
+            "torch_profiler_with_stack": args.profile_stack,
             "torch_profiler_with_memory": False,
             "torch_profiler_with_flops": False,
         }

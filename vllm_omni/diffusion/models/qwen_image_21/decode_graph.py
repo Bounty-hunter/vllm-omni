@@ -255,6 +255,8 @@ class QwenImage21DecodeGraphManager:
         # finished and its cache was released, so the key is free to adopt.
         self._owners: dict[tuple, weakref.ReferenceType[torch.Tensor]] = {}
         self._static_eligible: bool | None = None
+        self._lora_generation = -1
+        self._has_dynamic_lora = False
         parallel = getattr(model, "parallel_config", None)
         self.sequence_parallel = (getattr(parallel, "sequence_parallel_size", None) or 1) > 1
         self.stream: torch.cuda.Stream | None = None
@@ -351,6 +353,22 @@ class QwenImage21DecodeGraphManager:
 
     # ── prefill registration ──
 
+    def _dynamic_lora_present(self, *, prefill: bool = False) -> bool:
+        # LoRA install/activation, rollback and close already invalidate denoise
+        # graphs. Recheck only at that boundary, or once per new prefill to also
+        # catch wrappers installed by callers outside the manager API.
+        from vllm_omni.diffusion.graph import denoise_graph_generation
+
+        generation = denoise_graph_generation()
+        if generation != self._lora_generation:
+            self.clear()
+        if prefill or generation != self._lora_generation:
+            self._has_dynamic_lora = _dynamic_lora_wrappers_present(self.model)
+            self._lora_generation = generation
+            if self._has_dynamic_lora:
+                self.clear()
+        return self._has_dynamic_lora
+
     def register_prefill(
         self,
         *,
@@ -370,13 +388,8 @@ class QwenImage21DecodeGraphManager:
         """
         if not self.eligible() or torch.compiler.is_compiling():
             return
-        if _dynamic_lora_wrappers_present(self.model):
-            if self.entries:
-                logger.warning_once(
-                    "Qwen-Image-2.1 CUDA graph decode: LoRA wrappers appeared; "
-                    "dropping captured graphs and falling back to eager decode."
-                )
-                self.entries.clear()
+        if self._dynamic_lora_present(prefill=True):
+            logger.warning_once("Qwen-Image-2.1 CUDA graph decode: dynamic LoRA wrappers require eager decode.")
             return
         if joint_key_valid is not None and not bool(joint_key_valid.all()):
             # The masked decode path (varlen-unpack or 4D mask) branches on mask
@@ -492,8 +505,7 @@ class QwenImage21DecodeGraphManager:
         """Replay the captured decode step, or return None to fall back to eager."""
         if not self.eligible() or torch.compiler.is_compiling():
             return None
-        if _dynamic_lora_wrappers_present(self.model):
-            self.clear()
+        if self._dynamic_lora_present():
             return None
         # SP forward already validates the full text mask before sharding.
         # Avoid introducing a second device-to-host mask check per decode.

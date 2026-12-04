@@ -989,16 +989,26 @@ class QwenImage21SequencePrepare(nn.Module):
 
 
 def _qwen_image21_rope_text_mask(
-    text_mask: torch.Tensor | None, device: torch.device, sp_active: bool
+    text_mask: torch.Tensor | None, device: torch.device, sp_active: bool, geometry: dict | None = None
 ) -> torch.Tensor | None:
     if text_mask is None:
         return None
     if sp_active or device.type not in ("cuda", "npu"):
+        # Pipeline-owned prefix masks are immutable within a request/CFG branch.
+        # Track identity as well as the mutation version: a same-shaped replacement
+        # must still be checked. Inference tensors have no version counter; callers
+        # must replace them (or discard the request cache) to change the prefix.
+        version = None if text_mask.is_inference() else text_mask._version
+        checked = geometry.get("validated_text_mask") if geometry is not None else None
+        if checked is not None and checked[0]() is text_mask and checked[1] == version:
+            return None
         if not bool(text_mask.all()):
             raise ValueError(
                 "Qwen-Image-2.1 mixed-length text padding requires CUDA or NPU without sequence parallelism "
                 "for per-request image RoPE."
             )
+        if geometry is not None:
+            geometry["validated_text_mask"] = (weakref.ref(text_mask), version)
         return None
     return text_mask
 
@@ -1404,7 +1414,9 @@ class QwenImage21Transformer2DModel(CachedTransformer):
             )
             geometry = self._geometry_for_request(kv_cache, img_mask, signature)
         self.sequence_prepare._request_geometry = geometry
-        per_request_mask = _qwen_image21_rope_text_mask(encoder_hidden_states_mask, hidden_states.device, sp_active)
+        per_request_mask = _qwen_image21_rope_text_mask(
+            encoder_hidden_states_mask, hidden_states.device, sp_active, geometry
+        )
         prefix_hidden_states, target_hidden_states, prefix_freqs, target_freqs = self.sequence_prepare(
             hidden_states,
             txt_hidden_states,
