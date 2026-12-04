@@ -55,6 +55,7 @@ owned graph key, and capture failure.
 from __future__ import annotations
 
 import math
+import traceback
 import weakref
 from collections import OrderedDict
 from contextlib import nullcontext
@@ -552,8 +553,8 @@ class QwenImage21DecodeGraphManager:
             try:
                 with context:
                     entry.capture(lambda: self.model._decode_graph_forward(entry))
-            except Exception as exc:
-                capture_error = str(exc)
+            except Exception:
+                capture_error = traceback.format_exc()
             if not self._agree(capture_error is None):
                 self.entries[key] = None
                 del entry
