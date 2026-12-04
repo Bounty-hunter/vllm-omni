@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
-"""Fixed-input HTTP graph/eager comparison, without profiler or worker instrumentation."""
+"""Fixed-input HTTP comparison, with optional traces after unprofiled measurements."""
 
 import argparse
 import asyncio
@@ -27,11 +27,19 @@ def dump(path, value):
     path.write_text(json.dumps(value, indent=2), encoding="utf-8")
 
 
-async def requests(server, case, fields, image_uri):
+async def requests(server, case, fields, image_uri, profile=False):
     records = []
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=1800)) as session:
-        for index in range(15):
+        for index in range(15 + int(profile)):
             label = f"warmup-{index + 1}" if index < 5 else f"measured-{index - 4}"
+            is_profile = index == 15
+            if is_profile:
+                label = "profile"
+                async with session.post(
+                    f"http://{server.host}:{server.port}/start_profile", json={"profile_prefix": case.name}
+                ) as response:
+                    response.raise_for_status()
+                    dump(case / "profile-start.json", await response.json())
             form = aiohttp.FormData()
             for key in ("model", "prompt", "response_format", "output_format", "stream", "size"):
                 form.add_field(key, fields[key])
@@ -44,13 +52,21 @@ async def requests(server, case, fields, image_uri):
             _add_image_edit_input_to_form(form, image_uri)
             request_id = f"qwen-graph-{case.name}-{label}-{time.time_ns()}"
             print("REQUEST_BEGIN", label, request_id, flush=True)
-            started = time.perf_counter()
-            async with session.post(
-                f"http://{server.host}:{server.port}/v1/images/edits", data=form, headers={"X-Request-Id": request_id}
-            ) as response:
-                body = await response.read()
-                elapsed = time.perf_counter() - started
-                assert response.status == 200, (response.status, body[:2000])
+            try:
+                started = time.perf_counter()
+                async with session.post(
+                    f"http://{server.host}:{server.port}/v1/images/edits",
+                    data=form,
+                    headers={"X-Request-Id": request_id},
+                ) as response:
+                    body = await response.read()
+                    elapsed = time.perf_counter() - started
+                    assert response.status == 200, (response.status, body[:2000])
+            finally:
+                if is_profile:
+                    async with session.post(f"http://{server.host}:{server.port}/stop_profile") as response:
+                        response.raise_for_status()
+                        dump(case / "profile-stop.json", await response.json())
             payload = json.loads(body)
             png = base64.b64decode(payload["data"][0]["b64_json"], validate=True)
             with Image.open(io.BytesIO(png)) as image:
@@ -59,10 +75,11 @@ async def requests(server, case, fields, image_uri):
             (case / f"{label}.png").write_bytes(png)
             record = dict(
                 label=label,
-                phase="warmup" if index < 5 else "measured",
+                phase="profile" if is_profile else "warmup" if index < 5 else "measured",
                 elapsed_s=elapsed,
                 pixels_sha256=hashlib.sha256(pixels.tobytes()).hexdigest(),
                 request_id=request_id,
+                response_metadata={key: value for key, value in payload.items() if key != "data"},
             )
             records.append(record)
             dump(case / "requests.json", records)
@@ -91,6 +108,7 @@ def main():
     parser.add_argument("--mode", choices=MODES, required=True)
     parser.add_argument("--execution", choices=("graph", "eager"), required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--profile", action="store_true", help="Trace one extra request per shape after measurements")
     args = parser.parse_args()
     if os.environ.get("VLLM_OMNI_PACKED_QKV") != "1":
         parser.error("Set VLLM_OMNI_PACKED_QKV=1 for every comparison")
@@ -105,6 +123,16 @@ def main():
     options["enforce-eager"] = execution == "eager"
     if execution == "graph":
         options["cuda-graph-persistent-decode"] = True
+    if args.profile:
+        options["profiler-config"] = {
+            "profiler": "torch",
+            "torch_profiler_dir": str(case / "traces"),
+            "torch_profiler_use_gzip": True,
+            "torch_profiler_record_shapes": False,
+            "torch_profiler_with_stack": True,
+            "torch_profiler_with_memory": False,
+            "torch_profiler_with_flops": False,
+        }
     argv = []
     for key, value in options.items():
         if value is False or value is None:
@@ -131,6 +159,7 @@ def main():
         warmup=5,
         measured=10,
         profiler=False,
+        profile_requests_per_shape=int(args.profile),
         note="Graph mode also uses existing regional torch.compile. Fixed-input HTTP latency; "
         "First shape starts a fresh server; later shapes reuse it. First request and warmup cost per shape "
         "are reported separately. CUDA chunk2 may fall back with reference KV.",
@@ -147,7 +176,7 @@ def main():
                 shape_case.mkdir(exist_ok=False)
             dump(shape_case / "manifest.json", dict(manifest, request_fields=fields))
             print("CASE_BEGIN", execution, mode, fields["size"], flush=True)
-            asyncio.run(requests(server, shape_case, fields, image_uri))
+            asyncio.run(requests(server, shape_case, fields, image_uri, profile=args.profile))
             (shape_case / "complete").write_text("0\n")
     (case / "complete").write_text("0\n")
 
