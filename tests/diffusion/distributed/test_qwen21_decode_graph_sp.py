@@ -126,19 +126,33 @@ def _worker(rank, init_method, mode):
                     if mode != "auto":
                         assert entry.captures == 1 and entry.keep_alive
                     before = len(python_blocks), entry.captures, entry.replays
+                    policy = getattr(model, "_ulysses_head_policy", None)
+                    if policy is not None:
+                        samples = [(trial.seen, len(trial.observations)) for trial in policy.layouts.values()]
                     actual = run(inputs, cache).clone()
                     assert (len(python_blocks), entry.captures, entry.replays) == (
                         before[0],
                         before[1],
                         before[2] + 1,
                     )
+                    if policy is not None:
+                        assert samples == [(trial.seen, len(trial.observations)) for trial in policy.layouts.values()]
                 expected = run(inputs, cache, use_graph=False)
                 torch.testing.assert_close(actual, expected, rtol=1e-2, atol=5e-3)
                 assert torch.isfinite(actual).all()
                 if mode == "auto":
                     policy = model._ulysses_head_policy
-                    assert not policy.pending
-                    assert all(not trial.timers and not trial.observations for trial in policy.layouts.values())
+                    # The one prefill per request may still be learning from
+                    # this small model's eight layers. Only layouts used by
+                    # the captured decode must be frozen and release timers.
+                    keys = policy.component_layouts[policy.component_key]
+                    assert not policy.pending.intersection(keys)
+                    assert all(
+                        policy.layouts[key].selected is not None
+                        and not policy.layouts[key].timers
+                        and not policy.layouts[key].observations
+                        for key in keys
+                    )
                     choices = [(trial.selected, trial.widths) for trial in policy.layouts.values()]
                     peers = [None, None]
                     dist.all_gather_object(peers, choices, group=get_sp_group().cpu_group)
