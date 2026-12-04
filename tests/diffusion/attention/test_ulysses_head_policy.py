@@ -545,6 +545,19 @@ def test_prepare_local_votes_before_rendezvous(monkeypatch, failure, recoverable
     assert isinstance(caught.value, ce.PreparationError) is recoverable
 
 
+def test_prepare_local_scratch_survives_inference_mode_boundary(monkeypatch):
+    from vllm_omni.diffusion.attention.parallel import ulysses_ce_overlap as ce
+
+    monkeypatch.setattr(ce.dist, "get_world_size", lambda group: 1)
+    monkeypatch.setattr(ce.dist, "all_gather_object", lambda peers, local, group: None)
+    with torch.inference_mode():
+        scratch = ce.prepare_local(lambda: torch.zeros(4), object())
+        assert torch.is_inference_mode_enabled()
+    assert not scratch.is_inference()
+    scratch.copy_(torch.ones_like(scratch))
+    torch.testing.assert_close(scratch, torch.ones(4))
+
+
 def add_observation(trial, index, cost, end):
     start_us = index * 200000
     finish = SimpleNamespace(us=start_us + cost, query=end.query, synchronize=end.synchronize)

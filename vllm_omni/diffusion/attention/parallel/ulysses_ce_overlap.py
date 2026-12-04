@@ -89,7 +89,11 @@ def prepare_local(fn, control):
     # as native attention. A poisoned device must leave the worker instead.
     failure = None
     try:
-        result = fn()
+        # Persistent scratch is shared by real inference calls and graph
+        # preparation, which can run outside inference mode. Allocate normal
+        # tensors once so both contexts may update the same addresses.
+        with torch.inference_mode(False), torch.no_grad():
+            result = fn()
     except Exception as exc:
         recoverable = isinstance(exc, (PreparationError, torch.OutOfMemoryError, MemoryError, OSError))
         failure = (recoverable, f"{type(exc).__name__}: {exc}")
