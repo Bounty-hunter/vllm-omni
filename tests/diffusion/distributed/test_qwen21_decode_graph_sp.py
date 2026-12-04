@@ -12,6 +12,8 @@ import torch.distributed as dist
 
 from tests.helpers.mark import hardware_marks
 from vllm_omni.diffusion.attention.parallel.head_overlap import head_policy
+from vllm_omni.diffusion.compile import regionally_compile
+from vllm_omni.diffusion.config import set_current_diffusion_config
 from vllm_omni.diffusion.data import AttentionConfig, AttentionSpec, DiffusionParallelConfig, OmniDiffusionConfig
 from vllm_omni.diffusion.distributed import a2a_permute
 from vllm_omni.diffusion.distributed.parallel_state import (
@@ -48,7 +50,7 @@ def _worker(rank, init_method, mode):
             diffusion_attention_config=AttentionConfig(default=AttentionSpec(backend="FLASH_ATTN")),
         )
         torch.manual_seed(81)
-        with set_forward_context(omni_diffusion_config=config):
+        with set_current_diffusion_config(config), set_forward_context(omni_diffusion_config=config):
             model = (
                 QwenImage21Transformer2DModel(
                     config,
@@ -74,6 +76,9 @@ def _worker(rank, init_method, mode):
         if mode == "auto":
             head_policy.configure_head_overlap(pipeline)
             assert pipeline._head_overlap_policies
+            # Dynamo must still enter real head trials. Production also uses
+            # regional compile; the inexpensive eager backend tests routing.
+            regionally_compile(model, backend="eager")
         manager = model._decode_graph_manager
         assert manager is not None and manager.eligible() and manager.sequence_parallel
         python_blocks = []
@@ -92,7 +97,7 @@ def _worker(rank, init_method, mode):
 
         with torch.inference_mode():
             for request in range(2):
-                cache = [{} for _ in model.transformer_blocks]
+                cache: list[dict[str, dict[str, torch.Tensor]]] = [{} for _ in model.transformer_blocks]
                 inputs = dict(
                     hidden_states=torch.randn(1, 64 + 4096, 4, device=device, dtype=torch.bfloat16),
                     encoder_hidden_states=torch.randn(1, 4 + 16, 8, device=device, dtype=torch.bfloat16),

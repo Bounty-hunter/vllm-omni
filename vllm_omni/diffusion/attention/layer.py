@@ -1059,11 +1059,14 @@ class Attention(nn.Module):
                     *encoded,
                 )
             return self._forward_schedule_compile_boundary(query, key, value, attn_metadata)
-        if torch.compiler.is_compiling() and self._uses_hsdp_compile_boundary():
-            # Keep HSDP/FSDP2 parameter all-gather outside Inductor's
-            # attention graph; otherwise scheduler dependency analysis can
-            # fail on the fused attention region.
-            return self._forward_hsdp_compile_boundary(query, key, value, attn_metadata)
+        if torch.compiler.is_compiling() and (
+            self._uses_hsdp_compile_boundary()
+            or getattr(getattr(self, "parallel_strategy", None), "head_policy", None) is not None
+        ):
+            # Keep HSDP collectives and real-layer head-policy decisions outside
+            # Inductor. The latter must run on every real call until frozen;
+            # an outer CUDA graph can then capture the selected complete core.
+            return self._forward_parallel_compile_boundary(query, key, value, attn_metadata)
 
         return self._forward_impl(query, key, value, attn_metadata)
 
@@ -1289,7 +1292,7 @@ class Attention(nn.Module):
         )
 
     @torch.compiler.disable
-    def _forward_hsdp_compile_boundary(
+    def _forward_parallel_compile_boundary(
         self,
         query: torch.Tensor,
         key: torch.Tensor,
