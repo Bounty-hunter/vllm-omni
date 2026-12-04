@@ -1062,10 +1062,12 @@ class Attention(nn.Module):
         if torch.compiler.is_compiling() and (
             self._uses_hsdp_compile_boundary()
             or getattr(getattr(self, "parallel_strategy", None), "head_policy", None) is not None
+            or getattr(getattr(self, "parallel_strategy", None), "_ulysses_a2a_permute", False)
         ):
-            # Keep HSDP collectives and real-layer head-policy decisions outside
-            # Inductor. The latter must run on every real call until frozen;
-            # an outer CUDA graph can then capture the selected complete core.
+            # Keep communication state and real-layer policy decisions outside
+            # Inductor. CE dispatch also checks capture state; tracing that
+            # branch would try to compile a new path during CUDA graph capture.
+            # The outer graph captures the complete selected core instead.
             return self._forward_parallel_compile_boundary(query, key, value, attn_metadata)
 
         return self._forward_impl(query, key, value, attn_metadata)

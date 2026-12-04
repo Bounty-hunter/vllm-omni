@@ -213,6 +213,10 @@ layouts visited by the current component have a final decision, including native
 fallback. Its existing decode-graph manager then captures the local blocks and
 normalization; input sharding and output gather retain their normal Python SP
 scope outside capture. Neither capture warmup nor replay samples head policies.
+Native CE, fixed chunks and automatic policies share the complete-core compiler
+boundary. Capture-state checks and workspace ownership stay outside Inductor,
+while the surrounding projections and MLPs remain regionally compiled. This
+avoids recompiling a different communication path inside CUDA graph capture.
 The SP transformer uses one non-default compute stream from its first real
 forward, including eager fallback, warmup and capture. Caller/compute dependencies
 are joined once per component, not per layer; native CE plans keep their existing

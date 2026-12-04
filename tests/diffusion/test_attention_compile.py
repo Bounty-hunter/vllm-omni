@@ -14,11 +14,20 @@ from vllm_omni.diffusion.forward_context import set_forward_context
 pytestmark = [pytest.mark.core_model, pytest.mark.diffusion, pytest.mark.cpu]
 
 
-def test_compiled_attention_executes_head_policy_boundary_on_each_real_call():
+@pytest.mark.parametrize(
+    "strategy",
+    [
+        SimpleNamespace(head_policy=object()),
+        SimpleNamespace(_ulysses_a2a_permute=True, ce_overlap_chunks=0),
+        SimpleNamespace(_ulysses_a2a_permute=True, ce_overlap_chunks=2),
+    ],
+    ids=["head-policy", "native-ce", "chunked-ce"],
+)
+def test_compiled_attention_executes_parallel_boundary_on_each_real_call(strategy):
     attention = Attention.__new__(Attention)
     torch.nn.Module.__init__(attention)
     attention._hsdp_compile_boundary_enabled = False
-    attention.parallel_strategy = SimpleNamespace(head_policy=object())
+    attention.parallel_strategy = strategy
     seen = []
 
     def core(query, key, value, attn_metadata=None):

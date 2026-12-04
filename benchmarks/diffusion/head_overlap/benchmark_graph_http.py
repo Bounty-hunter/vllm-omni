@@ -86,7 +86,7 @@ async def requests(server, case, fields, image_uri):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True, help="One-case CI server configuration JSON")
-    parser.add_argument("--request", type=Path, required=True, help="Fixed request JSON with form_fields")
+    parser.add_argument("--request", type=Path, nargs="+", required=True, help="Fixed request JSONs with form_fields")
     parser.add_argument("--reference", type=Path, required=True, help="Reference image data URI text file")
     parser.add_argument("--mode", choices=MODES, required=True)
     parser.add_argument("--execution", choices=("graph", "eager"), required=True)
@@ -113,30 +113,42 @@ def main():
         if value is not True:
             argv.append(json.dumps(value, separators=(",", ":")) if isinstance(value, dict) else str(value))
     argv += ["--stage-init-timeout", "1200", "--init-timeout", "1800"]
-    request = json.loads(args.request.read_text(encoding="utf-8"))
+    cases = [json.loads(path.read_text(encoding="utf-8")) for path in args.request]
     image_uri = args.reference.read_text(encoding="utf-8")
     reference = base64.b64decode(image_uri.partition(",")[2], validate=True)
-    assert hashlib.sha256(reference).hexdigest() == request["reference_sha256"]
+    reference_sha256 = hashlib.sha256(reference).hexdigest()
+    assert all(reference_sha256 == request["reference_sha256"] for request in cases)
+    sizes = [request["form_fields"]["size"] for request in cases]
+    assert len(set(sizes)) == len(sizes), "Each requested size must have its own result directory"
     manifest = dict(
         source=Path("SOURCE_SHA").read_text().strip(),
         mode=mode,
         execution=execution,
         argv=argv,
         visible_devices=os.environ["CUDA_VISIBLE_DEVICES"],
-        reference_sha256=request["reference_sha256"],
-        request_fields=request["form_fields"],
+        reference_sha256=reference_sha256,
+        request_files=[str(path) for path in args.request],
         warmup=5,
         measured=10,
         profiler=False,
         note="Graph mode also uses existing regional torch.compile. Fixed-input HTTP latency; "
-        "cold request and warmup cost reported separately. CUDA chunk2 may fall back with reference KV.",
+        "First shape starts a fresh server; later shapes reuse it. First request and warmup cost per shape "
+        "are reported separately. CUDA chunk2 may fall back with reference KV.",
     )
     dump(case / "manifest.json", manifest)
     started = time.perf_counter()
     with OmniServer(config["server_params"]["model"], argv, startup_timeout=1800, use_omni=True) as server:
         manifest["server_startup_s"] = time.perf_counter() - started
         dump(case / "manifest.json", manifest)
-        asyncio.run(requests(server, case, request["form_fields"], image_uri))
+        for request in cases:
+            fields = request["form_fields"]
+            shape_case = case if len(cases) == 1 else case / fields["size"]
+            if shape_case != case:
+                shape_case.mkdir(exist_ok=False)
+            dump(shape_case / "manifest.json", dict(manifest, request_fields=fields))
+            print("CASE_BEGIN", execution, mode, fields["size"], flush=True)
+            asyncio.run(requests(server, shape_case, fields, image_uri))
+            (shape_case / "complete").write_text("0\n")
     (case / "complete").write_text("0\n")
 
 

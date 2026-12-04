@@ -77,9 +77,9 @@ def _worker(rank, init_method, mode):
         if mode == "auto":
             head_policy.configure_head_overlap(pipeline)
             assert pipeline._head_overlap_policies
-            # Dynamo must still enter real head trials. Production also uses
-            # regional compile; the inexpensive eager backend tests routing.
-            regionally_compile(model, backend="eager")
+        # Production compiles every mode. Exercise the CE capture-state branch
+        # as well as real-layer auto trials; neither may recompile in capture.
+        regionally_compile(model, backend="eager")
         manager = model._decode_graph_manager
         assert manager is not None and manager.eligible() and manager.sequence_parallel
         python_blocks = []
