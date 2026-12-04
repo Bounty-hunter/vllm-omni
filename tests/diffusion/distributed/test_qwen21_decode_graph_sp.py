@@ -193,7 +193,7 @@ def _worker(rank, init_method, mode):
         destroy_distributed_env()
 
 
-@pytest.mark.parametrize("mode", [0, 2, "auto"])
+@pytest.mark.parametrize("mode", [0, 2, 4, "auto"])
 def test_sp_decode_graph_replay(tmp_path, monkeypatch, mode):
     if torch.accelerator.device_count() < 2:
         pytest.skip("Requires two scheduler-allocated GPUs")

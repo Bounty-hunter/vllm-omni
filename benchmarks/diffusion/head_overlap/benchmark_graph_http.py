@@ -20,7 +20,7 @@ from PIL import Image
 from tests.helpers.runtime import OmniServer
 from vllm_omni.benchmarks.patch.patch import _add_image_edit_extra_body_to_form, _add_image_edit_input_to_form
 
-MODES = {"base": 0, "chunk2": 2, "auto": "auto"}
+MODES = {"base": 0, "chunk2": 2, "chunk4": 4, "auto": "auto"}
 
 
 def dump(path, value):
@@ -110,6 +110,9 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--profile", action="store_true", help="Trace one extra request per shape after measurements")
     parser.add_argument(
+        "--profile-sizes", nargs="+", help="Limit separate trace requests to these sizes (e.g. 1024x1024)"
+    )
+    parser.add_argument(
         "--profile-stack", action="store_true", help="Include Python stacks in the separate trace request"
     )
     args = parser.parse_args()
@@ -151,6 +154,8 @@ def main():
     assert all(reference_sha256 == request["reference_sha256"] for request in cases)
     sizes = [request["form_fields"]["size"] for request in cases]
     assert len(set(sizes)) == len(sizes), "Each requested size must have its own result directory"
+    if args.profile_sizes and (not args.profile or not set(args.profile_sizes) <= set(sizes)):
+        parser.error("--profile-sizes requires --profile and sizes from --request")
     manifest = dict(
         source=Path("SOURCE_SHA").read_text().strip(),
         mode=mode,
@@ -163,9 +168,10 @@ def main():
         measured=10,
         profiler=False,
         profile_requests_per_shape=int(args.profile),
+        profile_sizes=args.profile_sizes,
         note="Graph mode also uses existing regional torch.compile. Fixed-input HTTP latency; "
         "First shape starts a fresh server; later shapes reuse it. First request and warmup cost per shape "
-        "are reported separately. CUDA chunk2 may fall back with reference KV.",
+        "are reported separately. CUDA fixed chunks fall back with reference KV or during graph capture.",
     )
     dump(case / "manifest.json", manifest)
     started = time.perf_counter()
@@ -177,9 +183,13 @@ def main():
             shape_case = case if len(cases) == 1 else case / fields["size"]
             if shape_case != case:
                 shape_case.mkdir(exist_ok=False)
-            dump(shape_case / "manifest.json", dict(manifest, request_fields=fields))
+            profile = args.profile and (not args.profile_sizes or fields["size"] in args.profile_sizes)
+            dump(
+                shape_case / "manifest.json",
+                dict(manifest, request_fields=fields, profile_requests_per_shape=int(profile)),
+            )
             print("CASE_BEGIN", execution, mode, fields["size"], flush=True)
-            asyncio.run(requests(server, shape_case, fields, image_uri, profile=args.profile))
+            asyncio.run(requests(server, shape_case, fields, image_uri, profile=profile))
             (shape_case / "complete").write_text("0\n")
     (case / "complete").write_text("0\n")
 
