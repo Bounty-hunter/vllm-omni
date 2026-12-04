@@ -20,6 +20,22 @@ from vllm_omni.diffusion.attention.parallel.head_overlap.head_policy import (
 pytestmark = [pytest.mark.core_model, pytest.mark.cpu, pytest.mark.diffusion]
 
 
+def test_graph_waits_for_all_real_layer_choices_including_native():
+    from vllm_omni.diffusion.attention.parallel.head_overlap.head_policy import HeadPolicy, Trial
+
+    policy = HeadPolicy(None, 132)
+    policy.begin_request()
+    policy.component_key = "decode"
+    assert not policy.graph_ready()
+    policy.component_layouts["decode"] = ("a", "b")
+    policy.layouts = {"a": Trial((2, 6), selected=True), "b": Trial((8,))}
+    assert not policy.graph_ready()
+    policy.layouts["b"].selected = False
+    assert policy.graph_ready()
+    policy.active = False
+    assert not policy.graph_ready()
+
+
 def test_dense_video_eligibility():
     from vllm_omni.diffusion.attention.backends.abstract import AttentionMetadata, VideoTokenLayout
     from vllm_omni.diffusion.attention.backends.flash_attn import FlashAttentionBackend

@@ -6,6 +6,7 @@ import math
 import statistics
 import time
 from collections import Counter
+from collections.abc import Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -165,6 +166,8 @@ _OWNERS: WeakSet["HeadPolicy"] = WeakSet()
 
 def clear():
     for policy in list(_OWNERS):
+        if policy.invalidate_graphs is not None:
+            policy.invalidate_graphs()
         if policy.layouts:
             torch.accelerator.synchronize()
         policy.layouts.clear()
@@ -240,6 +243,11 @@ class HeadPolicy:
         self.layer_group = None  # Validated layer names/structure, never a choice or samples.
         self.probe_name = None
         self.active = False
+        self.invalidate_graphs: Callable[[], None] | None = None
+
+    def graph_ready(self) -> bool:
+        keys = self.component_layouts.get(self.component_key)
+        return self.active and keys is not None and all(self.layouts[key].selected is not None for key in keys)
 
     def begin_request(self):
         """Reuse agreed geometry and completed choices across real requests."""
@@ -330,6 +338,8 @@ class HeadPolicy:
             return
         if len(self.component_layouts) < _MAX_LAYOUTS and len(self.layouts) < _MAX_LAYOUTS:
             return
+        if self.invalidate_graphs is not None:
+            self.invalidate_graphs()
         evictable = {
             key for key, trial in self.layouts.items() if key not in self.pending and trial.selected is not None
         }
@@ -625,6 +635,8 @@ class HeadPolicy:
     def _prepare_trial(self, key, trial):
         if not trial.example:
             return
+        if self.invalidate_graphs is not None:
+            self.invalidate_graphs()
         device, pg = trial.example
         trial.example = ()
         started = time.perf_counter()
@@ -655,6 +667,8 @@ class HeadPolicy:
 
     def _retire_failed_workspace(self, device):
         """Retire every rank's pool generation after an agreed preparation failure."""
+        if self.invalidate_graphs is not None:
+            self.invalidate_graphs()
         self.end_request()
         torch.accelerator.synchronize(device)
         self.layouts.clear()
@@ -954,6 +968,9 @@ def configure_head_overlap(pipeline):
             ranks=dist.get_process_group_ranks(group), backend="gloo", use_local_synchronization=True
         )
         policy = HeadPolicy(group, props.multi_processor_count, sample_group)
+        decode_graphs = getattr(module, "_decode_graph_manager", None)
+        if decode_graphs is not None and decode_graphs.eligible():
+            policy.invalidate_graphs = decode_graphs.invalidate_graphs
         policies.append(policy)
         for layer_name, strategy in enabled:
             strategy.head_layer_name = layer_name

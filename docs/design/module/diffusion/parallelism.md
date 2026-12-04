@@ -207,9 +207,17 @@ enabled. Captured graphs retain the replay-safe immediate/reset protocol in a
 separate flag region; their flags never satisfy an eager epoch wait.
 
 This prototype is activated only by full-request runner execution. Stepwise calls
-outside that scope remain native. Automatic trials run eager rather
-than replaying a graph with a different choice. The tested Qwen
-configuration already uses eager execution. Query rows are never subdivided.
+outside that scope remain native. Automatic trials run in real layers before
+a graph can freeze their choices. Qwen-Image-2.1 Ulysses decode waits until all
+layouts visited by the current component have a final decision, including native
+fallback. Its existing decode-graph manager then captures the local blocks and
+normalization; input sharding and output gather retain their normal Python SP
+scope outside capture. Neither capture warmup nor replay samples head policies.
+Head-workspace preparation, eviction and failure retire graphs before their
+referenced buffers; prefix storage and request ownership survive invalidation.
+Ring, padded Ulysses targets and the manager's other unsupported configurations
+stay eager. Cross-request graph retention uses the existing opt-in
+`--cuda-graph-persistent-decode` and bounded cache. Query rows are never subdivided.
 
 ## Safe-change guide
 

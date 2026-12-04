@@ -1366,7 +1366,7 @@ class QwenImage21Transformer2DModel(CachedTransformer):
 
         is_decode = kv_cache is not None and len(kv_cache) > 0 and "key" in kv_cache[0].get(cache_branch, {})
 
-        if is_decode and self._decode_graph_manager is not None:
+        if is_decode and not sp_active and self._decode_graph_manager is not None:
             graph_output = self._decode_graph_manager.try_decode(
                 hidden_states=hidden_states,
                 timestep=timestep,
@@ -1425,6 +1425,19 @@ class QwenImage21Transformer2DModel(CachedTransformer):
             and ctx.sp_padding_size > 0
         ):
             sp_padding = int(ctx.sp_padding_size)
+        if is_decode and sp_active and not sp_padding and self._decode_graph_manager is not None:
+            graph_output = self._decode_graph_manager.try_decode(
+                hidden_states=target_hidden_states,
+                timestep=timestep,
+                kv_cache=kv_cache,
+                cache_branch=cache_branch,
+                img_shapes=layout,
+                img_mask=img_mask,
+                encoder_hidden_states_mask=encoder_hidden_states_mask,
+            )
+            if graph_output is not None:
+                graph_output = self.proj_out(graph_output)
+                return (graph_output,) if not return_dict else Transformer2DModelOutput(sample=graph_output)
         # Local layout is always [prefix, target (shard)]: full sequence when SP is off.
         joint_hidden_states = torch.cat([prefix_hidden_states, target_hidden_states], dim=1)
         freqs = torch.cat([prefix_freqs, target_freqs], dim=-2)
@@ -1633,10 +1646,20 @@ class QwenImage21Transformer2DModel(CachedTransformer):
         attention dispatch as eager decode, and an all-ones modulation mask.
         All inputs live in the entry's fixed-address buffers.
         """
-        hidden_states = self.img_in(entry.hidden)
+        hidden_states = entry.hidden if entry.sequence_parallel else self.img_in(entry.hidden)
         timestep = torch.cat([entry.timestep, entry.timestep.new_zeros(1)], dim=0)
         temb = self.time_text_embed(timestep, hidden_states)
         modulation = self.modulation(temb)
+        scale1, gate1, scale2, gate2 = modulation.chunk(4, dim=-1)
+        prepared_modulation = (
+            1 + _select_modulation_rows(scale1, entry.target_token_mask),
+            _select_modulation_rows(gate1, entry.target_token_mask).tanh(),
+            1 + _select_modulation_rows(scale2, entry.target_token_mask),
+            _select_modulation_rows(gate2, entry.target_token_mask).tanh(),
+        )
+        pointwise_validated = getattr(self, "_pointwise_contract_allowed", False) and pointwise_eligible(
+            hidden_states, prepared_modulation[1], prepared_modulation[3]
+        )
         for index_block, block in enumerate(self.transformer_blocks):
             hidden_states = block(
                 hidden_states=hidden_states,
@@ -1645,13 +1668,16 @@ class QwenImage21Transformer2DModel(CachedTransformer):
                 target_token_mask=entry.target_token_mask,
                 attn_metadata=entry.attn_metadata,
                 sp_prefix_len=0,
-                sp_decode=False,
+                sp_decode=entry.sequence_parallel,
                 kv_cache=entry.block_caches[index_block],
                 cache_branch=entry.branch,
                 cache_write_len=None,
+                prepared_modulation=prepared_modulation,
+                _pointwise_validated=pointwise_validated,
             )
         hidden_states = self.norm_out(hidden_states, temb, entry.target_token_mask)
-        return self.proj_out(hidden_states)
+        # The normal proj_out hook owns SP gather and its Python scope exit.
+        return hidden_states if entry.sequence_parallel else self.proj_out(hidden_states)
 
     def _geometry_for_request(self, kv_cache: list, img_mask: torch.Tensor, signature: tuple) -> dict | None:
         # Caller-created plain lists keep the uncached path. Pipeline-owned

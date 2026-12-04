@@ -3,6 +3,7 @@
 
 import gc
 import weakref
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -99,6 +100,66 @@ def decode(manager, cache, layout=(1, 2, 2)):
         img_mask=torch.tensor([[False, False, True]], device=device),
         encoder_hidden_states_mask=None,
     )
+
+
+@pytest.mark.cpu
+def test_sp_registration_uses_local_projected_rows_and_rejects_padding(graph_case, monkeypatch):
+    manager, device, _ = graph_case
+    manager.sequence_parallel = True
+    manager.model.inner_dim = 12
+    manager.model.parallel_config = SimpleNamespace(sequence_parallel_size=2)
+    monkeypatch.setattr(manager, "_agree", lambda ready: ready)
+    cache = make_cache(device, 1.0)
+    manager.register_prefill(
+        kv_cache=cache,
+        cache_branch="cond",
+        prefix_len=2,
+        img_shapes=[(1, 2, 2)],
+        target_freqs=torch.ones(2, 4),
+        joint_key_valid=None,
+        dtype=torch.float32,
+    )
+    entry = next(iter(manager.entries.values()))
+    assert entry.hidden.shape == (1, 2, 12)
+    assert entry.sequence_parallel
+    manager.register_prefill(
+        kv_cache=cache,
+        cache_branch="cond",
+        prefix_len=2,
+        img_shapes=[(1, 1, 3)],
+        target_freqs=torch.ones(2, 4),
+        joint_key_valid=None,
+        dtype=torch.float32,
+    )
+    assert list(manager.entries.values()) == [entry]
+
+
+@pytest.mark.cpu
+def test_peer_allocation_failure_discards_successful_local_entry(graph_case, monkeypatch):
+    manager, device, cleanup = graph_case
+    cache = make_cache(device, 1.0)
+    monkeypatch.setattr(manager, "_agree", lambda ready: False)
+    register(manager, cache)
+    assert list(manager.entries.values()) == [None]
+    assert cleanup
+    assert not manager._owners
+
+
+@pytest.mark.cpu
+def test_head_workspace_invalidation_keeps_prefix_and_owner(graph_case):
+    manager, device, _ = graph_case
+    cache = make_cache(device, 1.0)
+    register(manager, cache)
+    entry = next(iter(manager.entries.values()))
+    entry.graph = object()
+    entry.output = torch.zeros(4)
+    entry.policy_generation = 4
+    prefix = entry.k[0]
+    manager.invalidate_graphs()
+    assert entry.graph is None and entry.output is None
+    assert entry.policy_generation is None
+    assert entry.k[0] is prefix
+    assert next(iter(manager._owners.values()))() is cache[0]["cond"]["key"]
 
 
 @pytest.mark.cpu
