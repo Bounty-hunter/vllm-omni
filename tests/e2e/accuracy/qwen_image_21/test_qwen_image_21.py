@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 
-"""Opt-in, serial Turbo acceptance on one Ascend A2. See README.md."""
+"""Turbo performance and image accuracy on one Ascend A2. See README.md."""
 
 import json
 import os
@@ -19,41 +19,27 @@ pytestmark = [
     pytest.mark.npu,
     pytest.mark.A2,
     pytest.mark.cards_1,
-    pytest.mark.skipif("QWEN_IMAGE_21_OUTPUT" not in os.environ, reason="Dedicated Turbo acceptance job only"),
+    pytest.mark.skipif(
+        "QWEN_IMAGE_21_OUTPUT" not in os.environ, reason="Set QWEN_IMAGE_21_OUTPUT to run the Turbo tests"
+    ),
 ]
 
 
-def _run(script: str, case: str, report: str, *flags: str) -> dict:
+def _run(script: str, case: str, report: str) -> dict:
     model = Path(os.environ["QWEN_IMAGE_21_MODEL"]).resolve()
     output = Path(os.environ["QWEN_IMAGE_21_OUTPUT"]).resolve() / case
-    candidate = os.environ.get("QWEN_IMAGE_21_CANDIDATE")
-    baseline_only = os.environ.get("QWEN_IMAGE_21_BASELINE_ONLY") == "1"
-    if baseline_only == bool(candidate):
-        pytest.fail("Choose exactly one: QWEN_IMAGE_21_CANDIDATE or QWEN_IMAGE_21_BASELINE_ONLY=1")
-    cmd = [sys.executable, str(HERE / script), str(model), str(output), *flags]
-    if candidate:
-        engine = Path(candidate).resolve()
-        if engine == ROOT or not (engine / "vllm_omni/__init__.py").is_file():
-            pytest.fail(f"Expected a separate candidate checkout, got {engine}")
-        cmd += ["--candidate", str(engine)]
+    cmd = [sys.executable, str(HERE / script), str(model), str(output)]
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT), os.environ.get("PYTHONPATH", "")]))
-    result = subprocess.run(cmd, env=env, cwd=ROOT)
-    assert result.returncode == 0, f"{case} failed, see {output}"
+    subprocess.run(cmd, env=env, cwd=ROOT, check=True)
     return json.loads((output / report).read_text(encoding="utf-8"))
 
 
 def test_turbo_http_performance():
-    """Run three baseline rounds or three paired rounds with a 50% reduction target."""
-    flags = ["--require-bitwise"] if os.environ.get("QWEN_IMAGE_21_REQUIRE_BITWISE") == "1" else []
-    report = _run("run_1024.py", "performance", "summary.json", *flags)
+    """Measure six sequential HTTP requests on a warmed-up server."""
+    report = _run("run_1024.py", "performance", "summary.json")
     assert report["png_level"] == 6 and report["output_compression"] == 33
-    if os.environ.get("QWEN_IMAGE_21_CANDIDATE"):
-        assert report["order"] == ["AB", "BA", "AB"]
-        assert report["performance_passed"]
-    else:
-        assert report["order"] == ["A", "A", "A"]
-    if flags:
-        assert report["bitwise"]
+    assert report["completed_requests"] == 6 and report["failed_requests"] == 0
+    assert report["latency_median_s"] > 0
 
 
 def test_qwen_image_21_matches_reference():

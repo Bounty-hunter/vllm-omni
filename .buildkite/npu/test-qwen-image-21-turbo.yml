@@ -1,21 +1,13 @@
-# Explicit upload only, from the frozen baseline. The job needs a trusted candidate
-# commit on this fork, a compatible A2 test image and locally mounted weights.
+# Run both tests on the checked-out revision with a mounted Turbo model.
 steps:
   - label: "Qwen-Image-2.1-Turbo · A2 · HTTP performance and T2I accuracy"
     key: qwen-image-21-turbo-a2
     mirror_hardwares: a2b3_npu_1
-    timeout_in_minutes: 90
+    timeout_in_minutes: 30
     artifact_paths:
       - "tests/e2e/accuracy/artifacts/qwen_image_21_turbo/**/*"
     commands:
       - |
-        set -euo pipefail
-        sha="$${QWEN_IMAGE_21_CANDIDATE_SHA:?Provide a trusted candidate commit}"
-        [[ "$$sha" =~ ^[0-9a-f]{40}$$ ]]
-        git fetch --no-tags origin "$$sha"
-        candidate=$$(mktemp -d)
-        git clone --quiet --shared --no-checkout . "$$candidate"
-        git -C "$$candidate" switch --quiet --detach "$$sha"
         bash tests/e2e/accuracy/qwen_image_21/run_ci.sh \
           "$${QWEN_IMAGE_21_MODEL:?Set the mounted Turbo model path}" \
-          "tests/e2e/accuracy/artifacts/qwen_image_21_turbo/$$BUILDKITE_JOB_ID" "$$candidate"
+          "tests/e2e/accuracy/artifacts/qwen_image_21_turbo/$$BUILDKITE_JOB_ID"

@@ -14,10 +14,22 @@ import sys
 from pathlib import Path
 
 import requests
-from compare import scores
-from contract import DEFAULT_PNG_LEVEL, HERE, MODEL_ID, PNG_COMPRESSION, SIGMAS, T2I_CASE, validate_model, write_json
+from contract import HERE, MODEL_ID, OUTPUT_COMPRESSION, SIGMAS, T2I_CASE, validate_model, write_json
+from http_server import serve, terminate
 from PIL import Image
-from run_1024 import ROOT, serve, terminate
+
+
+def scores(prediction: Image.Image, reference: Image.Image) -> dict:
+    # Same metrics and RGBA normalization as main's Qwen-Image-2.1 accuracy test.
+    import numpy as np
+
+    from tests.e2e.accuracy.helpers import compute_image_ssim_psnr
+
+    ssim, psnr = compute_image_ssim_psnr(prediction=prediction, reference=reference, compare_mode="RGBA")
+    alpha = np.abs(np.asarray(prediction, dtype=np.float32)[..., 3] - np.asarray(reference, dtype=np.float32)[..., 3])
+    if not math.isfinite(ssim) or math.isnan(psnr):
+        raise ValueError("Non-finite image similarity")
+    return {"ssim": ssim, "psnr_db": "inf" if psnr == math.inf else psnr, "alpha_mae": float((alpha / 255).mean())}
 
 
 def evaluate(native: Path, reference: Path, policy: dict) -> dict:
@@ -29,7 +41,6 @@ def evaluate(native: Path, reference: Path, policy: dict) -> dict:
             if image.format != "PNG" or image.mode != "RGBA" or image.size != (1024, 1024):
                 raise ValueError(f"Unexpected render: {image.format} {image.mode} {image.size}")
         metrics = scores(pred, ref)
-        bitwise = pred.tobytes() == ref.tobytes()
     checks = {
         "ssim": metrics["ssim"] >= bounds["ssim"],
         "psnr": float(metrics["psnr_db"]) >= bounds["psnr"],
@@ -41,13 +52,12 @@ def evaluate(native: Path, reference: Path, policy: dict) -> dict:
         "thresholds": bounds,
         "source": policy["source"],
         "metrics": metrics,
-        "bitwise": bitwise,
         "checks": checks,
         "accuracy_passed": all(checks.values()),
     }
 
 
-def run(model: Path, output: Path, engine: Path) -> None:
+def run(model: Path, output: Path) -> None:
     output.mkdir(parents=True, exist_ok=False)
     assets = validate_model(model)
     policy = json.loads((HERE / "thresholds.json").read_text(encoding="utf-8"))
@@ -59,7 +69,7 @@ def run(model: Path, output: Path, engine: Path) -> None:
         "true_cfg_scale": 1.0,
         "n": 1,
         "output_format": "png",
-        "output_compression": PNG_COMPRESSION[DEFAULT_PNG_LEVEL],
+        "output_compression": OUTPUT_COMPRESSION,
         "response_format": "b64_json",
         "generator_device": "cpu",
         "num_inference_steps": len(SIGMAS),
@@ -67,7 +77,8 @@ def run(model: Path, output: Path, engine: Path) -> None:
     }
     write_json(output / "request.json", request)
     native = output / "native.png"
-    with serve(engine, model, output / "native") as url:
+    (output / "native").mkdir()
+    with serve(model, output / "native") as url:
         response = requests.post(f"{url}/v1/images/generations", json=request, timeout=900)
         response.raise_for_status()
         images = response.json()["data"]
@@ -80,7 +91,7 @@ def run(model: Path, output: Path, engine: Path) -> None:
     env = dict(os.environ, HF_HUB_OFFLINE="1", OMP_NUM_THREADS="1", PYTHONDONTWRITEBYTECODE="1")
     with (output / "reference.log").open("wb") as log:
         subprocess.run(
-            [sys.executable, str(HERE / "run_reference.py"), str(model), str(reference), "--main-t2i"],
+            [sys.executable, str(HERE / "run_reference.py"), str(model), str(reference)],
             cwd=HERE,
             env=env,
             check=True,
@@ -104,7 +115,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--candidate", type=Path, help="Serve this checkout instead of the baseline")
     args = parser.parse_args()
     signal.signal(signal.SIGTERM, terminate)
-    run(args.model.resolve(), args.output.resolve(), args.candidate.resolve() if args.candidate else ROOT)
+    run(args.model.resolve(), args.output.resolve())

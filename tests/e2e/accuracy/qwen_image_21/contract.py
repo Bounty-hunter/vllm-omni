@@ -11,9 +11,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 MODEL_ID = "Qwen/Qwen-Image-2.1-Turbo"
-DEFAULT_PNG_LEVEL = 6
-# The images API maps these inputs to Pillow levels using 9 - output_compression // 11.
-PNG_COMPRESSION = {0: 100, 6: 33}
+PNG_LEVEL = 6
+# The images API maps 33 to PNG level 6 via 9 - output_compression // 11.
+OUTPUT_COMPRESSION = 33
 # Keep the exact 1024x1024 T2I prompt and seed from main's Qwen-Image 2.1 CI.
 # This case is independent of the six prompts used for performance.
 T2I_CASE = {

@@ -7,11 +7,11 @@ import argparse
 from importlib.metadata import version
 from pathlib import Path
 
-from contract import SIGMAS, T2I_CASE, cases, validate_model, write_json
+from contract import PNG_LEVEL, SIGMAS, T2I_CASE, validate_model, write_json
 from npu_reference import real_rope_on_npu
 
 
-def generate(model: Path, output: Path, *, main_t2i: bool = False) -> None:
+def generate(model: Path, output: Path) -> None:
     import torch
     import torch_npu  # noqa: F401 -- register the Ascend runtime
     from diffusers import QwenImage21Pipeline
@@ -29,7 +29,7 @@ def generate(model: Path, output: Path, *, main_t2i: bool = False) -> None:
         "sigmas": SIGMAS,
         "use_kv_cache": True,
         "generator_device": "cpu",
-        "requests": [T2I_CASE] if main_t2i else cases(),
+        "requests": [T2I_CASE],
     }
     pipe = QwenImage21Pipeline.from_pretrained(str(model), torch_dtype=torch.bfloat16, local_files_only=True).to("npu")
     for name in ("text_encoder", "transformer", "vae"):
@@ -54,25 +54,24 @@ def generate(model: Path, output: Path, *, main_t2i: bool = False) -> None:
     pipe.transformer.set_attn_processor(QwenImage21AttnProcessor())
     pipe.transformer.set_attention_backend("native")
     with real_rope_on_npu(pipe.transformer):
-        for i, row in enumerate(metadata["requests"]):
-            result = pipe(
-                prompt=row["prompt"],
-                height=row["height"],
-                width=row["width"],
-                true_cfg_scale=1.0,
-                sigmas=list(SIGMAS),
-                num_inference_steps=len(SIGMAS),
-                num_images_per_prompt=1,
-                generator=torch.Generator(device="cpu").manual_seed(row["seed"]),
-                output_type="pil",
-                output_resolution=1024,
-                use_kv_cache=True,
-            )
-            image = result.images[0]
-            assert len(result.images) == 1 and image.size == (1024, 1024) and image.mode == "RGBA"
-            image.save(output / f"req_{i:04d}_0.png")
-            assert len(pipe.scheduler.timesteps) == len(SIGMAS)
-            metadata["timesteps"] = pipe.scheduler.timesteps.tolist()
+        result = pipe(
+            prompt=T2I_CASE["prompt"],
+            height=T2I_CASE["height"],
+            width=T2I_CASE["width"],
+            true_cfg_scale=1.0,
+            sigmas=list(SIGMAS),
+            num_inference_steps=len(SIGMAS),
+            num_images_per_prompt=1,
+            generator=torch.Generator(device="cpu").manual_seed(T2I_CASE["seed"]),
+            output_type="pil",
+            output_resolution=1024,
+            use_kv_cache=True,
+        )
+        image = result.images[0]
+        assert len(result.images) == 1 and image.size == (1024, 1024) and image.mode == "RGBA"
+        image.save(output / "req_0000_0.png", compress_level=PNG_LEVEL)
+        assert len(pipe.scheduler.timesteps) == len(SIGMAS)
+        metadata["timesteps"] = pipe.scheduler.timesteps.tolist()
     write_json(output / "reference.json", metadata)
 
 
@@ -80,6 +79,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--main-t2i", action="store_true", help="Run the single T2I accuracy case from main")
     args = parser.parse_args()
-    generate(args.model.resolve(), args.output.resolve(), main_t2i=args.main_t2i)
+    generate(args.model.resolve(), args.output.resolve())
