@@ -14,6 +14,14 @@ MODEL_ID = "Qwen/Qwen-Image-2.1-Turbo"
 DEFAULT_PNG_LEVEL = 6
 # The images API maps these inputs to Pillow levels using 9 - output_compression // 11.
 PNG_COMPRESSION = {0: 100, 6: 33}
+# Keep the exact 1024x1024 T2I prompt and seed from main's Qwen-Image 2.1 CI.
+# This case is independent of the six prompts used for performance.
+T2I_CASE = {
+    "prompt": "A ceramic teapot on a wooden table, warm natural window light, detailed photograph.",
+    "width": 1024,
+    "height": 1024,
+    "seed": 42,
+}
 SIGMAS = [1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568]
 
 

@@ -1,0 +1,5 @@
+{
+  "status": "selected",
+  "source": "a58953abfdac504571ebecbce01f07b764beb2f9",
+  "t2i": {"default": {"ssim": 0.99, "psnr": 40.0}, "Ascend": {"ssim": 0.99, "psnr": 40.0}}
+}

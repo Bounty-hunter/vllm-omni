@@ -7,11 +7,11 @@ import argparse
 from importlib.metadata import version
 from pathlib import Path
 
-from contract import SIGMAS, cases, validate_model, write_json
+from contract import SIGMAS, T2I_CASE, cases, validate_model, write_json
 from npu_reference import real_rope_on_npu
 
 
-def generate(model: Path, output: Path) -> None:
+def generate(model: Path, output: Path, *, main_t2i: bool = False) -> None:
     import torch
     import torch_npu  # noqa: F401 -- register the Ascend runtime
     from diffusers import QwenImage21Pipeline
@@ -29,7 +29,7 @@ def generate(model: Path, output: Path) -> None:
         "sigmas": SIGMAS,
         "use_kv_cache": True,
         "generator_device": "cpu",
-        "requests": cases(),
+        "requests": [T2I_CASE] if main_t2i else cases(),
     }
     pipe = QwenImage21Pipeline.from_pretrained(str(model), torch_dtype=torch.bfloat16, local_files_only=True).to("npu")
     for name in ("text_encoder", "transformer", "vae"):
@@ -54,7 +54,7 @@ def generate(model: Path, output: Path) -> None:
     pipe.transformer.set_attn_processor(QwenImage21AttnProcessor())
     pipe.transformer.set_attention_backend("native")
     with real_rope_on_npu(pipe.transformer):
-        for i, row in enumerate(cases()):
+        for i, row in enumerate(metadata["requests"]):
             result = pipe(
                 prompt=row["prompt"],
                 height=row["height"],
@@ -80,5 +80,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--main-t2i", action="store_true", help="Run the single T2I accuracy case from main")
     args = parser.parse_args()
-    generate(args.model.resolve(), args.output.resolve())
+    generate(args.model.resolve(), args.output.resolve(), main_t2i=args.main_t2i)
