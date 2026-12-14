@@ -258,8 +258,15 @@ class QwenImage21SwiGLUFeedForward(nn.Module):
         mlp_hidden_size: int,
         quant_config: QuantizationConfig | None = None,
         prefix: str = "",
+        plain_linear: bool = False,
     ):
         super().__init__()
+        if plain_linear:
+            self.proj = nn.Linear(hidden_size, mlp_hidden_size, bias=False)
+            self.gate_layer = nn.Linear(hidden_size, mlp_hidden_size, bias=False)
+            self.out = nn.Linear(mlp_hidden_size, hidden_size, bias=False)
+            self.activation_fn = nn.SiLU()
+            return
         self.proj = ColumnParallelLinear(
             hidden_size,
             mlp_hidden_size,
@@ -334,8 +341,9 @@ class QwenImage21Rope(nn.Module):
     Ported from diffusers' transformer_qwenimage21.QwenImage21Rope.
     """
 
-    def __init__(self, theta: int, axes_dim: list[int]):
+    def __init__(self, theta: int, axes_dim: list[int], *, reference_rope: bool = False):
         super().__init__()
+        self.reference_rope = reference_rope
         self.theta = theta
         self.axes_dim = axes_dim
 
@@ -356,6 +364,11 @@ class QwenImage21Rope(nn.Module):
     def forward(
         self, img_shapes: list[tuple[int, int, int]], image_pad_mask: torch.Tensor, device: torch.device
     ) -> torch.Tensor:
+        # Match the independent Diffusers NPU reference: index complex
+        # frequencies on CPU and let the real-valued rotation move cos/sin.
+        if self.reference_rope and device.type == "npu":
+            device = torch.device("cpu")
+            image_pad_mask = image_pad_mask.cpu()
         self.freqs = [freq.to(device) for freq in self.freqs]
 
         frame_index, height_index, width_index = [], [], []
@@ -398,6 +411,17 @@ class QwenImage21Rope(nn.Module):
         )
 
 
+def _turbo_t2i_sdpa(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor, prefix_len: int) -> torch.Tensor:
+    """Match Diffusers T2I semantics: causal text, then image queries over all keys."""
+    q, k, v = (x.transpose(1, 2) for x in (query, key, value))
+    prefix_mask = torch.ones(prefix_len, prefix_len, dtype=torch.bool, device=q.device).tril()
+    text = F.scaled_dot_product_attention(
+        q[:, :, :prefix_len], k[:, :, :prefix_len], v[:, :, :prefix_len], attn_mask=prefix_mask[None, None]
+    )
+    image = F.scaled_dot_product_attention(q[:, :, prefix_len:], k, v)
+    return torch.cat([text, image], dim=2).transpose(1, 2)
+
+
 def _enable_pattern_ignored_layers(quant_config: QuantizationConfig | None) -> QuantizationConfig | None:
     """Switch vLLM FP8-style `ignored_layers` to pattern (substring) matching.
 
@@ -422,20 +446,12 @@ def _enable_pattern_ignored_layers(quant_config: QuantizationConfig | None) -> Q
     return quant_config
 
 
-def _eager_attention(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-    """Unfused BF16 attention for the single-device Turbo baseline. True means visible."""
-    q, k, v = (x.transpose(1, 2) for x in (query, key, value))
-    scores = torch.matmul(q * (q.size(-1) ** -0.5), k.transpose(-1, -2))
-    scores.masked_fill_(~mask, float("-inf"))
-    return torch.matmul(scores.softmax(dim=-1), v).transpose(1, 2)
-
-
 class QwenImage21Attention(nn.Module):
     r"""Single-stream attention for Qwen-Image 2.1.
 
     Turbo uses separate checkpoint projections. Other variants keep the packed
-    QKV projection. Turbo defaults to explicit attention over a dense block-causal
-    mask. A backend selected by the caller still goes through the Attention layer.
+    QKV projection. Turbo uses PyTorch SDPA for the causal prefix and the target
+    image. A backend selected by the caller still goes through the Attention layer.
     """
 
     def __init__(
@@ -455,23 +471,10 @@ class QwenImage21Attention(nn.Module):
 
         self.separate_qkv = separate_qkv
         if separate_qkv:
-
-            def projection(name: str) -> ColumnParallelLinear:
-                return ColumnParallelLinear(
-                    dim,
-                    heads * dim_head,
-                    bias=False,
-                    gather_output=False,
-                    return_bias=False,
-                    quant_config=quant_config,
-                    prefix=f"{prefix}.{name}",
-                )
-
-            self.to_q = projection("to_q")
-            self.to_k = projection("to_k")
-            self.to_v = projection("to_v")
-            self.num_heads = self.to_q.output_size_per_partition // dim_head
-            self.num_kv_heads = self.num_heads
+            self.to_q = nn.Linear(dim, heads * dim_head, bias=False)
+            self.to_k = nn.Linear(dim, heads * dim_head, bias=False)
+            self.to_v = nn.Linear(dim, heads * dim_head, bias=False)
+            self.num_heads = self.num_kv_heads = heads
         else:
             self.to_qkv = QKVParallelLinear(
                 hidden_size=dim,
@@ -489,15 +492,18 @@ class QwenImage21Attention(nn.Module):
         self.norm_q = RMSNorm(dim_head, eps=eps)
         self.norm_k = RMSNorm(dim_head, eps=eps)
 
-        self.to_out = RowParallelLinear(
-            heads * dim_head,
-            dim,
-            bias=False,
-            input_is_parallel=True,
-            return_bias=False,
-            quant_config=quant_config,
-            prefix=f"{prefix}.to_out.0",
-        )
+        if separate_qkv:
+            self.to_out = nn.Linear(heads * dim_head, dim, bias=False)
+        else:
+            self.to_out = RowParallelLinear(
+                heads * dim_head,
+                dim,
+                bias=False,
+                input_is_parallel=True,
+                return_bias=False,
+                quant_config=quant_config,
+                prefix=f"{prefix}.to_out.0",
+            )
 
         self.attn = Attention(
             num_heads=self.num_heads,
@@ -508,6 +514,13 @@ class QwenImage21Attention(nn.Module):
         )
 
     def _apply_rotary_emb(self, x: torch.Tensor, freqs: torch.Tensor) -> torch.Tensor:
+        if self.separate_qkv and x.device.type == "npu":
+            # Use the upstream real-valued RoPE on Ascend, as in the reference worker.
+            from diffusers.models.transformers.transformer_qwenimage21 import apply_rotary_emb_qwen
+
+            cos = freqs.real.repeat_interleave(2, dim=-1)
+            sin = freqs.imag.repeat_interleave(2, dim=-1)
+            return apply_rotary_emb_qwen(x.transpose(1, 2), (cos, sin), use_real=True).transpose(1, 2)
         if x.device.type == "cuda":
             return _apply_qwen_image21_rotary_emb(x, freqs)
         # Platform fallback without complex-tensor kernels (the CustomOp rope layer
@@ -628,15 +641,9 @@ class QwenImage21Attention(nn.Module):
                 key = torch.cat([cached_key, key], dim=1)
                 value = torch.cat([cached_value, value], dim=1)
                 attn_output = self.attn(query, key, value, metadata)
-        elif (
-            self.separate_qkv
-            and not self.attn.backend_explicit
-            and metadata is not None
-            and metadata.attn_mask is not None
-            and metadata.attn_mask.ndim == 4
-        ):
-            logger.info_once("Running eager Qwen-Image Turbo attention with a dense block-causal mask")
-            attn_output = _eager_attention(query, key, value, metadata.attn_mask)
+        elif metadata is not None and "turbo_text_len" in metadata.extra:
+            logger.info_once("Running Qwen-Image Turbo PyTorch SDPA for text and image")
+            attn_output = _turbo_t2i_sdpa(query, key, value, metadata.extra["turbo_text_len"])
         else:
             attn_output = self.attn(query, key, value, metadata)
 
@@ -680,6 +687,7 @@ class QwenImage21TransformerBlock(nn.Module):
             mlp_hidden_size=dim * mlp_ratio,
             quant_config=quant_config,
             prefix=f"{prefix}.img_mlp",
+            plain_linear=separate_qkv,
         )
 
     def _modulate(
@@ -897,6 +905,7 @@ class QwenImage21Transformer2DModel(CachedTransformer):
             and quant_config is None
             and getattr(self.parallel_config, "sequence_parallel_size", 1) == 1
             and getattr(self.parallel_config, "tensor_parallel_size", 1) == 1
+            and getattr(self.parallel_config, "cfg_parallel_size", 1) == 1
         )
         self.use_prefix_cache = causal_condition and not self.basic_turbo
         if self.basic_turbo:
@@ -904,7 +913,7 @@ class QwenImage21Transformer2DModel(CachedTransformer):
             logger.info("Qwen-Image 2.1 basic path: separate Q/K/V, full sequence, no prefix KV cache")
         self.prefix_kv_cache_dtype = _normalize_prefix_kv_cache_dtype(extras.get("prefix_kv_cache_dtype"))
 
-        self.pos_embed = QwenImage21Rope(theta=10000, axes_dim=list(axes_dims_rope))
+        self.pos_embed = QwenImage21Rope(theta=10000, axes_dim=list(axes_dims_rope), reference_rope=self.basic_turbo)
         self.time_text_embed = QwenImage21TimestepProjEmbeddings(
             embedding_dim=self.inner_dim, prefix=f"{prefix}.time_text_embed"
         )
@@ -1242,6 +1251,18 @@ class QwenImage21Transformer2DModel(CachedTransformer):
             # Decode: block-causal degenerates to full attention for target rows; only key padding applies.
             if joint_key_valid is not None:
                 attn_metadata = AttentionMetadata(attn_mask=joint_key_valid)
+        elif (
+            self.basic_turbo
+            and self.causal_block
+            and not has_padding
+            and prefix_len > 0
+            and len(layout) == 1
+            and attn_path_hint == "auto"
+            and not self.transformer_blocks[0].attn.attn.backend_explicit
+        ):
+            # A single target with no conditioning images has just one causal
+            # text segment. Padded and editing requests keep the full mask.
+            attn_metadata = AttentionMetadata(extra={"turbo_text_len": prefix_len})
         else:
             attn_path = self._resolve_attn_path(attn_path_hint, has_padding, sp_padding > 0)
             if kv_cache is not None:

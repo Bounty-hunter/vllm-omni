@@ -17,6 +17,9 @@ pytestmark = [pytest.mark.core_model, pytest.mark.diffusion]
 )
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
 def test_qk_norm_matches_diffusers_rounding(monkeypatch, device, dtype):
+    if device == "cpu":
+        # Diffusers 0.42 dispatches on torch-npu installation even for CPU tensors.
+        monkeypatch.setattr("diffusers.models.normalization.is_torch_npu_available", lambda: False, raising=False)
     monkeypatch.setattr(
         "vllm.distributed.parallel_state.get_tp_group", lambda: SimpleNamespace(rank_in_group=0, world_size=1)
     )
@@ -83,22 +86,6 @@ def test_timestep_frequencies_match_cpu_initialization():
 
 
 @pytest.mark.cpu
-def test_turbo_eager_attention_preserves_block_mask():
-    generator = torch.Generator().manual_seed(42)
-    q, k, v = (torch.randn(1, 5, 2, 8, generator=generator) for _ in range(3))
-    # The first two text tokens are causal, the final three image tokens see the full sequence.
-    mask = torch.ones(5, 5, dtype=torch.bool).tril()
-    mask[2:] = True
-    mask = mask[None, None]
-    actual = transformer._eager_attention(q, k, v, mask)
-    expected = torch.nn.functional.scaled_dot_product_attention(
-        q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), attn_mask=mask
-    ).transpose(1, 2)
-    torch.testing.assert_close(actual, expected)
-    torch.testing.assert_close(actual[:, 0], v[:, 0])
-
-
-@pytest.mark.cpu
 def test_turbo_separate_qkv_uses_checkpoint_names(monkeypatch):
     monkeypatch.setattr(
         "vllm.distributed.parallel_state.get_tp_group", lambda: SimpleNamespace(rank_in_group=0, world_size=1)
@@ -106,6 +93,19 @@ def test_turbo_separate_qkv_uses_checkpoint_names(monkeypatch):
     monkeypatch.setattr(transformer, "Attention", lambda **kwargs: torch.nn.Identity())
     attn = transformer.QwenImage21Attention(dim=32, heads=2, dim_head=16, separate_qkv=True)
     params = dict(attn.named_parameters())
+    assert isinstance(attn.to_q, torch.nn.Linear)
     assert "to_qkv.weight" not in params
     for name in ("to_q.weight", "to_k.weight", "to_v.weight"):
         assert params[name].shape == (32, 32)
+
+
+@pytest.mark.cpu
+def test_turbo_text_image_sdpa_matches_block_causal_mask():
+    generator = torch.Generator().manual_seed(42)
+    q, k, v = (torch.randn(1, 5, 2, 8, generator=generator) for _ in range(3))
+    mask = torch.ones(5, 5, dtype=torch.bool).tril()
+    mask[2:] = True
+    expected = torch.nn.functional.scaled_dot_product_attention(
+        q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), attn_mask=mask[None, None]
+    ).transpose(1, 2)
+    torch.testing.assert_close(transformer._turbo_t2i_sdpa(q, k, v, prefix_len=2), expected)

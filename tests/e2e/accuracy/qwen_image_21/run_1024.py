@@ -25,12 +25,16 @@ CLIENT = ROOT / "benchmarks/diffusion/diffusion_benchmark_serving.py"
 CONFIG = HERE / "1024x1024_t2i_steps8.json"
 
 
-def benchmark(url: str, out: Path, warmup: bool) -> float:
+def benchmark(url: str, out: Path, warmup: bool, png_level: int | None = None) -> float:
     cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
     name = "warmup" if warmup else "prompts"
     count = cfg["num_warmups" if warmup else "num_prompts"]
     if count != len(cases(warmup)) or cfg["max_concurrency"] != 1 or cfg["model"] != MODEL_ID:
         raise ValueError("Unexpected Turbo benchmark configuration")
+    body = dict(cfg["extra_body"], sigmas=SIGMAS)
+    if png_level is not None:
+        # Match image_api_utils: compress_level = 9 - output_compression // 11.
+        body["output_compression"] = 100 if png_level == 0 else 33
     output = out / f"{name}.json"
     cmd = [
         sys.executable,
@@ -56,7 +60,7 @@ def benchmark(url: str, out: Path, warmup: bool) -> float:
         "--num-inference-steps",
         str(len(SIGMAS)),
         "--extra-body",
-        json.dumps(dict(cfg["extra_body"], sigmas=SIGMAS)),
+        json.dumps(body),
         "--output-file",
         str(output),
         "--disable-tqdm",
@@ -88,7 +92,7 @@ def wait_ready(server: subprocess.Popen, url: str, log: Path) -> None:
     raise TimeoutError(f"Readiness failed, see {log}")
 
 
-def measure(engine: Path, model: Path, out: Path) -> float:
+def measure(engine: Path, model: Path, out: Path, png_level: int | None) -> float:
     out.mkdir()
     env = os.environ.copy()
     env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", OMP_NUM_THREADS="1", PYTHONDONTWRITEBYTECODE="1")
@@ -139,8 +143,8 @@ def measure(engine: Path, model: Path, out: Path) -> float:
         )
         try:
             wait_ready(server, url, path)
-            benchmark(url, out, warmup=True)
-            median = benchmark(url, out, warmup=False)
+            benchmark(url, out, warmup=True, png_level=png_level)
+            median = benchmark(url, out, warmup=False, png_level=png_level)
             write_json(out / "manifest.json", manifest(out / "images"))
         finally:
             if server.poll() is None:
@@ -154,7 +158,7 @@ def measure(engine: Path, model: Path, out: Path) -> float:
     return median
 
 
-def run(model: Path, output: Path, candidate: Path | None, runs: int) -> None:
+def run(model: Path, output: Path, candidate: Path | None, runs: int, png_level: int | None = None) -> None:
     output.mkdir(parents=True, exist_ok=False)
     inputs = [CLIENT, CLIENT.with_name("backends.py"), CONFIG, HERE / "prompts.jsonl", HERE / "warmup.jsonl"]
     write_json(
@@ -163,6 +167,7 @@ def run(model: Path, output: Path, candidate: Path | None, runs: int) -> None:
             "files": {p.name: sha256(p) for p in inputs},
             "assets": validate_model(model),
             "sigmas": SIGMAS,
+            "png_level": png_level,
             "visible_devices": os.environ.get("ASCEND_RT_VISIBLE_DEVICES"),
             "prompts": cases(),
             "warmup": cases(True),
@@ -179,7 +184,7 @@ def run(model: Path, output: Path, candidate: Path | None, runs: int) -> None:
     for i, order in enumerate(orders, 1):
         for label in order:
             path = output / f"{label}{i}"
-            samples[label].append(measure(engines[label], model, path))
+            samples[label].append(measure(engines[label], model, path, png_level))
         if i > 1:
             repeat = compare(output / "A1/images", output / f"A{i}/images")
             write_json(output / f"repeat-{i}.json", repeat)
@@ -212,6 +217,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "--png-level", type=int, choices=(0, 6), help="Override server PNG compression for a matched-codec comparison"
+    )
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--candidate", type=Path, help="Run AB, BA, AB against this checkout")
     group.add_argument("--smoke", action="store_true", help="Run a single unpaired measurement")
@@ -222,4 +230,5 @@ if __name__ == "__main__":
         args.output.resolve(),
         args.candidate.resolve() if args.candidate else None,
         1 if args.smoke else 3,
+        args.png_level,
     )

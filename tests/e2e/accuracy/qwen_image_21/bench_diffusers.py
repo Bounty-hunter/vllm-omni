@@ -20,7 +20,7 @@ from npu_reference import real_rope_on_npu
 from run_1024 import benchmark
 
 
-def measure(model: Path, output: Path) -> None:
+def measure(model: Path, output: Path, png_level: int | None) -> None:
     import torch
     import torch_npu  # noqa: F401
     from diffusers import QwenImage21Pipeline
@@ -64,7 +64,7 @@ def measure(model: Path, output: Path) -> None:
             latency = time.perf_counter() - t0
             assert len(result.images) == 1 and len(pipe.scheduler.timesteps) == 8
             buffer = io.BytesIO()
-            result.images[0].save(buffer, format="PNG")
+            result.images[0].save(buffer, format="PNG", compress_level=png_level if png_level is not None else 6)
             payload = json.dumps({"data": [{"b64_json": base64.b64encode(buffer.getvalue()).decode("ascii")}]}).encode()
             rows.append({"seed": req["seed"], "pipe_s": latency})
             print(rows[-1], flush=True)
@@ -80,7 +80,7 @@ def measure(model: Path, output: Path) -> None:
         # Keep the NPU context and the pipeline calls on the same thread.
         with ThreadPoolExecutor(max_workers=1) as pool:
             for warmup in (True, False):
-                future = pool.submit(benchmark, url, output, warmup)
+                future = pool.submit(benchmark, url, output, warmup, png_level)
                 while not future.done():
                     server.handle_request()
                 http_s = future.result()
@@ -89,6 +89,7 @@ def measure(model: Path, output: Path) -> None:
     write_json(output / "manifest.json", manifest(output / "images"))
     summary = {
         "device": device,
+        "png_level": png_level if png_level is not None else 6,
         "versions": {k: version(k) for k in ("torch", "torch-npu", "diffusers", "transformers")},
         "load_s": load_s,
         "warmups": rows[:2],
@@ -105,5 +106,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "--png-level", type=int, choices=(0, 6), help="Match the vLLM-Omni or PIL PNG compression level"
+    )
     args = parser.parse_args()
-    measure(args.model.resolve(), args.output.resolve())
+    measure(args.model.resolve(), args.output.resolve(), args.png_level)
