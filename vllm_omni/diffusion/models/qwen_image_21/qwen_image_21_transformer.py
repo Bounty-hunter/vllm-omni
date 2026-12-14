@@ -422,14 +422,20 @@ def _enable_pattern_ignored_layers(quant_config: QuantizationConfig | None) -> Q
     return quant_config
 
 
+def _eager_attention(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    """Unfused BF16 attention for the single-device Turbo baseline. True means visible."""
+    q, k, v = (x.transpose(1, 2) for x in (query, key, value))
+    scores = torch.matmul(q * (q.size(-1) ** -0.5), k.transpose(-1, -2))
+    scores.masked_fill_(~mask, float("-inf"))
+    return torch.matmul(scores.softmax(dim=-1), v).transpose(1, 2)
+
+
 class QwenImage21Attention(nn.Module):
     r"""Single-stream attention for Qwen-Image 2.1.
 
-    Q/K/V projections are fused into one `QKVParallelLinear` (checkpoint shards load via
-    `packed_modules_mapping`); the output projection is a `RowParallelLinear`. The actual
-    attention runs through vllm-omni's `Attention` layer with Q/K/V in (B, S, H, D) layout,
-    so structural masking arrives via `AttentionMetadata` (piecewise `full_attn_spans` or a
-    4D `attn_mask`) instead of a custom processor.
+    Turbo uses separate checkpoint projections. Other variants keep the packed
+    QKV projection. Turbo defaults to explicit attention over a dense block-causal
+    mask. A backend selected by the caller still goes through the Attention layer.
     """
 
     def __init__(
@@ -441,21 +447,42 @@ class QwenImage21Attention(nn.Module):
         quant_config: QuantizationConfig | None = None,
         prefix: str = "",
         prefix_kv_cache_dtype: str | None = None,
+        separate_qkv: bool = False,
     ):
         super().__init__()
         self.head_dim = dim_head
         self.prefix_kv_cache_dtype = prefix_kv_cache_dtype
 
-        self.to_qkv = QKVParallelLinear(
-            hidden_size=dim,
-            head_size=dim_head,
-            total_num_heads=heads,
-            bias=False,
-            quant_config=quant_config,
-            prefix=f"{prefix}.to_qkv",
-        )
-        self.num_heads = self.to_qkv.num_heads
-        self.num_kv_heads = self.to_qkv.num_kv_heads
+        self.separate_qkv = separate_qkv
+        if separate_qkv:
+
+            def projection(name: str) -> ColumnParallelLinear:
+                return ColumnParallelLinear(
+                    dim,
+                    heads * dim_head,
+                    bias=False,
+                    gather_output=False,
+                    return_bias=False,
+                    quant_config=quant_config,
+                    prefix=f"{prefix}.{name}",
+                )
+
+            self.to_q = projection("to_q")
+            self.to_k = projection("to_k")
+            self.to_v = projection("to_v")
+            self.num_heads = self.to_q.output_size_per_partition // dim_head
+            self.num_kv_heads = self.num_heads
+        else:
+            self.to_qkv = QKVParallelLinear(
+                hidden_size=dim,
+                head_size=dim_head,
+                total_num_heads=heads,
+                bias=False,
+                quant_config=quant_config,
+                prefix=f"{prefix}.to_qkv",
+            )
+            self.num_heads = self.to_qkv.num_heads
+            self.num_kv_heads = self.to_qkv.num_kv_heads
 
         # Diffusers normalizes in FP32, then casts before the learned scale.
         # Keep that rounding order for BF16 Q/K; TP shards whole heads.
@@ -520,10 +547,15 @@ class QwenImage21Attention(nn.Module):
         """
         batch_size, seq_len, _ = hidden_states.shape
 
-        qkv, _ = self.to_qkv(hidden_states)
-        q_size = self.num_heads * self.head_dim
-        kv_size = self.num_kv_heads * self.head_dim
-        query, key, value = qkv.split([q_size, kv_size, kv_size], dim=-1)
+        if self.separate_qkv:
+            query = self.to_q(hidden_states)
+            key = self.to_k(hidden_states)
+            value = self.to_v(hidden_states)
+        else:
+            qkv, _ = self.to_qkv(hidden_states)
+            q_size = self.num_heads * self.head_dim
+            kv_size = self.num_kv_heads * self.head_dim
+            query, key, value = qkv.split([q_size, kv_size, kv_size], dim=-1)
 
         query = query.unflatten(-1, (self.num_heads, self.head_dim))
         key = key.unflatten(-1, (self.num_kv_heads, self.head_dim))
@@ -596,6 +628,15 @@ class QwenImage21Attention(nn.Module):
                 key = torch.cat([cached_key, key], dim=1)
                 value = torch.cat([cached_value, value], dim=1)
                 attn_output = self.attn(query, key, value, metadata)
+        elif (
+            self.separate_qkv
+            and not self.attn.backend_explicit
+            and metadata is not None
+            and metadata.attn_mask is not None
+            and metadata.attn_mask.ndim == 4
+        ):
+            logger.info_once("Running eager Qwen-Image Turbo attention with a dense block-causal mask")
+            attn_output = _eager_attention(query, key, value, metadata.attn_mask)
         else:
             attn_output = self.attn(query, key, value, metadata)
 
@@ -619,6 +660,7 @@ class QwenImage21TransformerBlock(nn.Module):
         quant_config: QuantizationConfig | None = None,
         prefix: str = "",
         prefix_kv_cache_dtype: str | None = None,
+        separate_qkv: bool = False,
     ):
         super().__init__()
         self.img_norm1 = nn.LayerNorm(dim, elementwise_affine=False, eps=eps)
@@ -630,6 +672,7 @@ class QwenImage21TransformerBlock(nn.Module):
             quant_config=quant_config,
             prefix=f"{prefix}.attn",
             prefix_kv_cache_dtype=prefix_kv_cache_dtype,
+            separate_qkv=separate_qkv,
         )
         self.img_norm2 = nn.LayerNorm(dim, elementwise_affine=False, eps=eps)
         self.img_mlp = QwenImage21SwiGLUFeedForward(
@@ -846,6 +889,19 @@ class QwenImage21Transformer2DModel(CachedTransformer):
         # prefix K/V memory). This is independent of `diffusion_kv_cache_dtype`, which
         # quantizes attention Q/K/V *compute* per forward on supported backends.
         extras = getattr(od_config, "extras", None) or {}
+        # Turbo supplies a model-level sampling grid. Run the full block-causal
+        # sequence at every step while preserving t=0 conditioning of the prefix.
+        self.basic_turbo = (
+            tuple(extras.get("sample_sigmas") or ())
+            == (1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568)
+            and quant_config is None
+            and getattr(self.parallel_config, "sequence_parallel_size", 1) == 1
+            and getattr(self.parallel_config, "tensor_parallel_size", 1) == 1
+        )
+        self.use_prefix_cache = causal_condition and not self.basic_turbo
+        if self.basic_turbo:
+            self.packed_modules_mapping = {}
+            logger.info("Qwen-Image 2.1 basic path: separate Q/K/V, full sequence, no prefix KV cache")
         self.prefix_kv_cache_dtype = _normalize_prefix_kv_cache_dtype(extras.get("prefix_kv_cache_dtype"))
 
         self.pos_embed = QwenImage21Rope(theta=10000, axes_dim=list(axes_dims_rope))
@@ -888,6 +944,7 @@ class QwenImage21Transformer2DModel(CachedTransformer):
                     quant_config=quant_config,
                     prefix=f"{prefix}.transformer_blocks.{i}",
                     prefix_kv_cache_dtype=self.prefix_kv_cache_dtype,
+                    separate_qkv=self.basic_turbo,
                 )
                 for i in range(num_layers)
             ]
@@ -914,7 +971,9 @@ class QwenImage21Transformer2DModel(CachedTransformer):
         # stay eligible only when that hook keeps weights on persistent
         # staging storage (see QwenImage21DecodeGraphManager._offload_reason).
         self.enable_cuda_graph_decode = (
-            getattr(od_config, "enable_cuda_graph_decode", True) and not od_config.enforce_eager
+            not self.basic_turbo
+            and getattr(od_config, "enable_cuda_graph_decode", True)
+            and not od_config.enforce_eager
         )
         self._decode_graph_manager = (
             QwenImage21DecodeGraphManager(
@@ -1007,6 +1066,8 @@ class QwenImage21Transformer2DModel(CachedTransformer):
         """
         if not self.causal_block:
             return "key_padding"
+        if self.basic_turbo and attn_path_hint == "auto":
+            return "mask"
         if attn_path_hint in ("piecewise", "mask"):
             return attn_path_hint
         if attn_path_hint != "auto":
@@ -1278,12 +1339,16 @@ class QwenImage21Transformer2DModel(CachedTransformer):
             self._decode_graph_manager.clear()
 
     def load_weights(self, weights: Iterable[tuple[str, torch.Tensor]]) -> set[str]:
-        stacked_params_mapping = [
-            # (param_name, shard_name, shard_id)
-            (".to_qkv", ".to_q", "q"),
-            (".to_qkv", ".to_k", "k"),
-            (".to_qkv", ".to_v", "v"),
-        ]
+        stacked_params_mapping = (
+            []
+            if self.basic_turbo
+            else [
+                # (param_name, shard_name, shard_id)
+                (".to_qkv", ".to_q", "q"),
+                (".to_qkv", ".to_k", "k"),
+                (".to_qkv", ".to_v", "v"),
+            ]
+        )
         # Expose packed shard mappings for LoRA handling of fused projections.
         self.stacked_params_mapping = stacked_params_mapping
 

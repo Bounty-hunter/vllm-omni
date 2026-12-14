@@ -80,3 +80,32 @@ def test_timestep_frequencies_match_cpu_initialization():
     torch.testing.assert_close(loaded.freqs.cpu(), reference.freqs, rtol=0, atol=0)
     timesteps = torch.tensor([0.0, 0.984375, 1.0], device="cuda")
     torch.testing.assert_close(loaded(timesteps), reference.to("cuda")(timesteps), rtol=0, atol=0)
+
+
+@pytest.mark.cpu
+def test_turbo_eager_attention_preserves_block_mask():
+    generator = torch.Generator().manual_seed(42)
+    q, k, v = (torch.randn(1, 5, 2, 8, generator=generator) for _ in range(3))
+    # The first two text tokens are causal, the final three image tokens see the full sequence.
+    mask = torch.ones(5, 5, dtype=torch.bool).tril()
+    mask[2:] = True
+    mask = mask[None, None]
+    actual = transformer._eager_attention(q, k, v, mask)
+    expected = torch.nn.functional.scaled_dot_product_attention(
+        q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), attn_mask=mask
+    ).transpose(1, 2)
+    torch.testing.assert_close(actual, expected)
+    torch.testing.assert_close(actual[:, 0], v[:, 0])
+
+
+@pytest.mark.cpu
+def test_turbo_separate_qkv_uses_checkpoint_names(monkeypatch):
+    monkeypatch.setattr(
+        "vllm.distributed.parallel_state.get_tp_group", lambda: SimpleNamespace(rank_in_group=0, world_size=1)
+    )
+    monkeypatch.setattr(transformer, "Attention", lambda **kwargs: torch.nn.Identity())
+    attn = transformer.QwenImage21Attention(dim=32, heads=2, dim_head=16, separate_qkv=True)
+    params = dict(attn.named_parameters())
+    assert "to_qkv.weight" not in params
+    for name in ("to_q.weight", "to_k.weight", "to_v.weight"):
+        assert params[name].shape == (32, 32)

@@ -1236,7 +1236,7 @@ class QwenImage21Pipeline(
         state.extra["image_latents"] = ctx["image_latents"]
         state.extra["height"] = height
         state.extra["width"] = width
-        cache_enabled = getattr(self.transformer, "causal_condition", False)
+        cache_enabled = getattr(self.transformer, "use_prefix_cache", False)
         state.extra["kv_cache"] = (
             [{} for _ in range(len(self.transformer.transformer_blocks))] if cache_enabled else None
         )

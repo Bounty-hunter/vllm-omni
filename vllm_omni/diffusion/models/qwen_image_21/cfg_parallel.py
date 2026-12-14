@@ -123,7 +123,7 @@ class QwenImage21CFGParallelMixin(CFGParallelMixin, ProgressBarMixin):
         """
         # Fresh cache for every generation: the pipeline is a singleton shared
         # across requests, so cache state must never leak between them.
-        cache_enabled = getattr(self.transformer, "causal_condition", False)
+        cache_enabled = getattr(self.transformer, "use_prefix_cache", False)
         kv_cache = [{} for _ in range(len(self.transformer.transformer_blocks))] if cache_enabled else None
         self.scheduler.set_begin_index(0)
         self.transformer.do_true_cfg = do_true_cfg
