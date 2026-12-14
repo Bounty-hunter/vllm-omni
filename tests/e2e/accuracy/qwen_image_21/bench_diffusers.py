@@ -15,12 +15,12 @@ from importlib.metadata import version
 from pathlib import Path
 
 from compare import manifest
-from contract import SIGMAS, cases, validate_model, write_json
+from contract import DEFAULT_PNG_LEVEL, PNG_COMPRESSION, SIGMAS, cases, validate_model, write_json
 from npu_reference import real_rope_on_npu
 from run_1024 import benchmark
 
 
-def measure(model: Path, output: Path, png_level: int | None) -> None:
+def measure(model: Path, output: Path, png_level: int) -> None:
     import torch
     import torch_npu  # noqa: F401
     from diffusers import QwenImage21Pipeline
@@ -45,6 +45,7 @@ def measure(model: Path, output: Path, png_level: int | None) -> None:
             assert (req["prompt"], req["seed"]) == (expected["prompt"], expected["seed"])
             assert req["size"] == "1024x1024" and req["n"] == 1 and req["sigmas"] == SIGMAS
             assert req["num_inference_steps"] == 8 and req["true_cfg_scale"] == 1.0
+            assert req["output_compression"] == PNG_COMPRESSION[png_level]
             generator = torch.Generator(device="cpu").manual_seed(req["seed"])
             torch.npu.synchronize()
             t0 = time.perf_counter()
@@ -64,7 +65,7 @@ def measure(model: Path, output: Path, png_level: int | None) -> None:
             latency = time.perf_counter() - t0
             assert len(result.images) == 1 and len(pipe.scheduler.timesteps) == 8
             buffer = io.BytesIO()
-            result.images[0].save(buffer, format="PNG", compress_level=png_level if png_level is not None else 6)
+            result.images[0].save(buffer, format="PNG", compress_level=png_level)
             payload = json.dumps({"data": [{"b64_json": base64.b64encode(buffer.getvalue()).decode("ascii")}]}).encode()
             rows.append({"seed": req["seed"], "pipe_s": latency})
             print(rows[-1], flush=True)
@@ -89,7 +90,7 @@ def measure(model: Path, output: Path, png_level: int | None) -> None:
     write_json(output / "manifest.json", manifest(output / "images"))
     summary = {
         "device": device,
-        "png_level": png_level if png_level is not None else 6,
+        "png_level": png_level,
         "versions": {k: version(k) for k in ("torch", "torch-npu", "diffusers", "transformers")},
         "load_s": load_s,
         "warmups": rows[:2],
@@ -107,7 +108,11 @@ if __name__ == "__main__":
     parser.add_argument("model", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument(
-        "--png-level", type=int, choices=(0, 6), help="Match the vLLM-Omni or PIL PNG compression level"
+        "--png-level",
+        type=int,
+        choices=tuple(PNG_COMPRESSION),
+        default=DEFAULT_PNG_LEVEL,
+        help="Match the benchmark PNG compression level (default: 6)",
     )
     args = parser.parse_args()
     measure(args.model.resolve(), args.output.resolve(), args.png_level)

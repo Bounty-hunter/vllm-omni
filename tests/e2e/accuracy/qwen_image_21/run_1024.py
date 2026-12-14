@@ -18,23 +18,30 @@ import urllib.request
 from pathlib import Path
 
 from compare import compare, manifest
-from contract import HERE, MODEL_ID, SIGMAS, cases, sha256, validate_model, write_json
+from contract import (
+    DEFAULT_PNG_LEVEL,
+    HERE,
+    MODEL_ID,
+    PNG_COMPRESSION,
+    SIGMAS,
+    cases,
+    sha256,
+    validate_model,
+    write_json,
+)
 
 ROOT = HERE.parents[3]
 CLIENT = ROOT / "benchmarks/diffusion/diffusion_benchmark_serving.py"
 CONFIG = HERE / "1024x1024_t2i_steps8.json"
 
 
-def benchmark(url: str, out: Path, warmup: bool, png_level: int | None = None) -> float:
+def benchmark(url: str, out: Path, warmup: bool, png_level: int = DEFAULT_PNG_LEVEL) -> float:
     cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
     name = "warmup" if warmup else "prompts"
     count = cfg["num_warmups" if warmup else "num_prompts"]
     if count != len(cases(warmup)) or cfg["max_concurrency"] != 1 or cfg["model"] != MODEL_ID:
         raise ValueError("Unexpected Turbo benchmark configuration")
-    body = dict(cfg["extra_body"], sigmas=SIGMAS)
-    if png_level is not None:
-        # Match image_api_utils: compress_level = 9 - output_compression // 11.
-        body["output_compression"] = 100 if png_level == 0 else 33
+    body = dict(cfg["extra_body"], sigmas=SIGMAS, output_compression=PNG_COMPRESSION[png_level])
     output = out / f"{name}.json"
     cmd = [
         sys.executable,
@@ -92,7 +99,7 @@ def wait_ready(server: subprocess.Popen, url: str, log: Path) -> None:
     raise TimeoutError(f"Readiness failed, see {log}")
 
 
-def measure(engine: Path, model: Path, out: Path, png_level: int | None) -> float:
+def measure(engine: Path, model: Path, out: Path, png_level: int) -> float:
     out.mkdir()
     env = os.environ.copy()
     env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", OMP_NUM_THREADS="1", PYTHONDONTWRITEBYTECODE="1")
@@ -158,7 +165,7 @@ def measure(engine: Path, model: Path, out: Path, png_level: int | None) -> floa
     return median
 
 
-def run(model: Path, output: Path, candidate: Path | None, runs: int, png_level: int | None = None) -> None:
+def run(model: Path, output: Path, candidate: Path | None, runs: int, png_level: int = DEFAULT_PNG_LEVEL) -> None:
     output.mkdir(parents=True, exist_ok=False)
     inputs = [CLIENT, CLIENT.with_name("backends.py"), CONFIG, HERE / "prompts.jsonl", HERE / "warmup.jsonl"]
     write_json(
@@ -168,6 +175,7 @@ def run(model: Path, output: Path, candidate: Path | None, runs: int, png_level:
             "assets": validate_model(model),
             "sigmas": SIGMAS,
             "png_level": png_level,
+            "output_compression": PNG_COMPRESSION[png_level],
             "visible_devices": os.environ.get("ASCEND_RT_VISIBLE_DEVICES"),
             "prompts": cases(),
             "warmup": cases(True),
@@ -196,13 +204,20 @@ def run(model: Path, output: Path, candidate: Path | None, runs: int, png_level:
     medians = {k: statistics.median(v) for k, v in samples.items()}
     summary = {
         "order": orders,
+        "png_level": png_level,
+        "output_compression": PNG_COMPRESSION[png_level],
         "latency_median_s": samples,
         "median_s": medians,
         "bitwise": stable if runs > 1 or candidate else None,
     }
     if candidate:
         ratio = medians["B"] / medians["A"]
-        summary.update(reduction_pct=100 * (1 - ratio), passed=stable and ratio <= 0.5)
+        summary.update(
+            reduction_pct=100 * (1 - ratio),
+            performance_passed=ratio <= 0.5,
+            accuracy_passed=stable,
+            passed=stable and ratio <= 0.5,
+        )
     write_json(output / "summary.json", summary)
     print(json.dumps(summary, indent=2))
     if not stable or not summary.get("passed", True):
@@ -218,7 +233,11 @@ if __name__ == "__main__":
     parser.add_argument("model", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument(
-        "--png-level", type=int, choices=(0, 6), help="Override server PNG compression for a matched-codec comparison"
+        "--png-level",
+        type=int,
+        choices=tuple(PNG_COMPRESSION),
+        default=DEFAULT_PNG_LEVEL,
+        help="PNG compression for all requests (default: 6). Use 0 for a separate diagnostic run.",
     )
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--candidate", type=Path, help="Run AB, BA, AB against this checkout")

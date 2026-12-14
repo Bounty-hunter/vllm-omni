@@ -11,6 +11,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 MODEL_ID = "Qwen/Qwen-Image-2.1-Turbo"
+DEFAULT_PNG_LEVEL = 6
+# The images API maps these inputs to Pillow levels using 9 - output_compression // 11.
+PNG_COMPRESSION = {0: 100, 6: 33}
 SIGMAS = [1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568]
 
 
