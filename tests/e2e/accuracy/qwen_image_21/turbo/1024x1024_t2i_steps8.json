@@ -1,0 +1,16 @@
+{
+  "name": "1024x1024_t2i_steps8",
+  "model": "Qwen/Qwen-Image-2.1-Turbo",
+  "endpoint": "/v1/images/generations",
+  "max_concurrency": 1,
+  "dataset": "custom",
+  "num_prompts": 6,
+  "num_warmups": 2,
+  "extra_body": {
+    "width": 1024,
+    "height": 1024,
+    "true_cfg_scale": 1.0,
+    "generator_device": "cpu",
+    "n": 1
+  }
+}

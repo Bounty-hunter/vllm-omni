@@ -65,6 +65,32 @@ def test_npu_default_dispatch_and_fallback(monkeypatch, case, expected):
     assert calls == [expected]
 
 
+@pytest.mark.parametrize("prefill", [False, True])
+@pytest.mark.parametrize("length", [7, 521])
+def test_turbo_attention_matches_masked_and_cached_attention(prefill, length):
+    config = OmniDiffusionConfig(enforce_eager=True)
+    config.extras["sample_sigmas"] = [1.0, 0.5]
+    with set_current_diffusion_config(config):
+        impl = npu_attention.QwenImage21SDPAImpl(2, 8, 8**-0.5)
+    rng = torch.Generator().manual_seed(17)
+    q, k, v = (
+        torch.randn(1, n, 2, 8, generator=rng, dtype=torch.bfloat16)
+        for n in (length if prefill else length - 3, length, length)
+    )
+    mask = None
+    if prefill:
+        mask = torch.ones(1, 1, length, length, dtype=torch.bool).tril()
+        mask[:, :, length // 2 :] = True
+    metadata = AttentionMetadata(attn_mask=mask) if prefill else None
+    with torch.no_grad():
+        actual = impl.forward_npu(q, k, v, metadata)
+    expected = torch.nn.functional.scaled_dot_product_attention(
+        *(x.float().transpose(1, 2) for x in (q, k, v)), attn_mask=mask
+    )
+    assert actual.dtype == v.dtype
+    torch.testing.assert_close(actual.float(), expected.transpose(1, 2), atol=0.015, rtol=0.015)
+
+
 @pytest.mark.parametrize("supported", [False, True])
 def test_nz_defaults_skip_unsupported_devices(supported):
     model = QwenImage21Transformer2DModel.__new__(QwenImage21Transformer2DModel)

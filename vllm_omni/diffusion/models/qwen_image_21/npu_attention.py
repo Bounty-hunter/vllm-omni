@@ -4,11 +4,14 @@
 import os
 
 import torch
+from vllm.logger import init_logger
 
 from vllm_omni.diffusion.attention.backends.abstract import AttentionMetadata
 from vllm_omni.diffusion.attention.backends.sdpa import SDPAImpl, _maybe_reshape_attn_mask
 from vllm_omni.diffusion.config import get_current_diffusion_config_or_none
 from vllm_omni.diffusion.offloader.config import OffloadStrategy, resolve_offload_strategy
+
+logger = init_logger(__name__)
 
 
 def _npu_fusion_attention(query, key, value, attn_metadata, softmax_scale, inner_precise: int):
@@ -65,6 +68,7 @@ class QwenImage21SDPAImpl(SDPAImpl):
             **extra_impl_args,
         )
         config = get_current_diffusion_config_or_none()
+        self.turbo_sdpa = config is not None and bool(config.extras.get("sample_sigmas"))
         self.auto_npu_fusion = (
             config is not None
             and config.enforce_eager
@@ -80,6 +84,12 @@ class QwenImage21SDPAImpl(SDPAImpl):
         value: torch.Tensor,
         attn_metadata: AttentionMetadata | None = None,
     ) -> torch.Tensor:
+        if self.turbo_sdpa:
+            if attn_metadata is None:
+                logger.info_once("Qwen-Image Turbo: native PyTorch SDPA, cached decode")
+            else:
+                logger.info_once("Qwen-Image Turbo: native PyTorch SDPA, masked prefill")
+            return super().forward_npu(query, key, value, attn_metadata)
         if (
             self.auto_npu_fusion
             and query.dtype == key.dtype == value.dtype == torch.bfloat16
