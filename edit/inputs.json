@@ -1,0 +1,25 @@
+{
+  "case": {
+    "prompt": "基于图一的logo，参考图二中冰箱贴的材质，制作一个新的冰箱贴",
+    "image_files": [
+      "https://raw.githubusercontent.com/Tencent-Hunyuan/HunyuanImage-3.0/main/assets/demo_instruct_imgs/input_1_0.png",
+      "https://raw.githubusercontent.com/Tencent-Hunyuan/HunyuanImage-3.0/main/assets/demo_instruct_imgs/input_1_1.png"
+    ]
+  },
+  "files": [
+    {
+      "name": "input_1_0.png",
+      "url": "https://raw.githubusercontent.com/Tencent-Hunyuan/HunyuanImage-3.0/main/assets/demo_instruct_imgs/input_1_0.png",
+      "size": 35830,
+      "sha256": "4cbc1e8e1fc9757e2e96ab2871e77461edfec374a743e0301f829d383395d913",
+      "git_blob_sha": "c2fb0db6578388a3349eed4733a58f5fe3ab9afe"
+    },
+    {
+      "name": "input_1_1.png",
+      "url": "https://raw.githubusercontent.com/Tencent-Hunyuan/HunyuanImage-3.0/main/assets/demo_instruct_imgs/input_1_1.png",
+      "size": 1186493,
+      "sha256": "fd1ba82af0f6374c52cfd412f142817a9b1516ab769d7b05eb6774201e8ff3d6",
+      "git_blob_sha": "676fea2dfcf473ced51df5df934cc317f83d2f68"
+    }
+  ]
+}

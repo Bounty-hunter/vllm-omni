@@ -1,0 +1,229 @@
+{
+  "device": "Ascend910B2",
+  "commits": {
+    "A": "7596dbb5b9cf5b4e0c84caf6873ee52f97055b1b",
+    "B": "17f708e7087621ae2977a574bc7313eeff4fe888"
+  },
+  "A": "f06a32fe50ceb98ac956d6287ccf18e75ae4263ebe826807e1c74090269be1d4",
+  "B": "2b2dac4210bc544bb614e5890e7d182e6917a0f42bc8510932f8a2483aac7c6f",
+  "weights": 280,
+  "checks": [
+    {
+      "image": "input0",
+      "sha": "4cbc1e8e1fc9757e2e96ab2871e77461edfec374a743e0301f829d383395d913",
+      "direction": "encode",
+      "input": [
+        1,
+        3,
+        4,
+        1024,
+        1024
+      ],
+      "output": [
+        1,
+        64,
+        1,
+        64,
+        64
+      ],
+      "grid": [
+        4,
+        4
+      ],
+      "edge": [
+        1,
+        64,
+        1,
+        10,
+        10
+      ],
+      "tile_dtype": "torch.float16",
+      "blend_dtype": "torch.bfloat16",
+      "overlap": 6,
+      "n": 262144,
+      "neq": 0,
+      "max_abs": 0.0
+    },
+    {
+      "image": "input1",
+      "sha": "fd1ba82af0f6374c52cfd412f142817a9b1516ab769d7b05eb6774201e8ff3d6",
+      "direction": "encode",
+      "input": [
+        1,
+        3,
+        4,
+        720,
+        1280
+      ],
+      "output": [
+        1,
+        64,
+        1,
+        45,
+        80
+      ],
+      "grid": [
+        3,
+        5
+      ],
+      "edge": [
+        1,
+        64,
+        1,
+        9,
+        8
+      ],
+      "tile_dtype": "torch.float16",
+      "blend_dtype": "torch.bfloat16",
+      "overlap": 6,
+      "n": 230400,
+      "neq": 0,
+      "max_abs": 0.0
+    },
+    {
+      "image": "A4",
+      "sha": "a7e51eeb42468ab0fa5305bd82c45cb98e1bb5e2a7248fd55d513fc48e959ef1",
+      "direction": "encode",
+      "input": [
+        1,
+        3,
+        4,
+        720,
+        1280
+      ],
+      "output": [
+        1,
+        64,
+        1,
+        45,
+        80
+      ],
+      "grid": [
+        3,
+        5
+      ],
+      "edge": [
+        1,
+        64,
+        1,
+        9,
+        8
+      ],
+      "tile_dtype": "torch.float16",
+      "blend_dtype": "torch.bfloat16",
+      "overlap": 6,
+      "n": 230400,
+      "neq": 0,
+      "max_abs": 0.0
+    },
+    {
+      "image": "A4",
+      "sha": "a7e51eeb42468ab0fa5305bd82c45cb98e1bb5e2a7248fd55d513fc48e959ef1",
+      "direction": "decode",
+      "input": [
+        1,
+        32,
+        1,
+        45,
+        80
+      ],
+      "output": [
+        1,
+        3,
+        4,
+        720,
+        1280
+      ],
+      "grid": [
+        3,
+        5
+      ],
+      "edge": [
+        1,
+        3,
+        4,
+        144,
+        128
+      ],
+      "tile_dtype": "torch.float16",
+      "blend_dtype": "torch.bfloat16",
+      "overlap": 96,
+      "n": 11059200,
+      "neq": 0,
+      "max_abs": 0.0
+    },
+    {
+      "image": "B4",
+      "sha": "c264c1c3369c138266eae77e5edc0f6e2216ccdbd9a87d991bac20a260f0a925",
+      "direction": "encode",
+      "input": [
+        1,
+        3,
+        4,
+        720,
+        1280
+      ],
+      "output": [
+        1,
+        64,
+        1,
+        45,
+        80
+      ],
+      "grid": [
+        3,
+        5
+      ],
+      "edge": [
+        1,
+        64,
+        1,
+        9,
+        8
+      ],
+      "tile_dtype": "torch.float16",
+      "blend_dtype": "torch.bfloat16",
+      "overlap": 6,
+      "n": 230400,
+      "neq": 0,
+      "max_abs": 0.0
+    },
+    {
+      "image": "B4",
+      "sha": "c264c1c3369c138266eae77e5edc0f6e2216ccdbd9a87d991bac20a260f0a925",
+      "direction": "decode",
+      "input": [
+        1,
+        32,
+        1,
+        45,
+        80
+      ],
+      "output": [
+        1,
+        3,
+        4,
+        720,
+        1280
+      ],
+      "grid": [
+        3,
+        5
+      ],
+      "edge": [
+        1,
+        3,
+        4,
+        144,
+        128
+      ],
+      "tile_dtype": "torch.float16",
+      "blend_dtype": "torch.bfloat16",
+      "overlap": 96,
+      "n": 11059200,
+      "neq": 0,
+      "max_abs": 0.0
+    }
+  ],
+  "n": 23071744
+}

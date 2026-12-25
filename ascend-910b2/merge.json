@@ -1,0 +1,264 @@
+{
+  "commits": {
+    "A": "7596dbb5b9cf5b4e0c84caf6873ee52f97055b1b",
+    "B": "17f708e7087621ae2977a574bc7313eeff4fe888"
+  },
+  "device": "Ascend910B2",
+  "torch": "2.13.0+cpu",
+  "torch_npu": "2.13.0.post1",
+  "vae_tensors": 280,
+  "vae_param_dtype": "torch.bfloat16",
+  "images": [
+    "b5ae46c74ad1ed44c118c45593c246ad4c4f3106512f584a0111f1c0aeb13cfb",
+    "13f662ccb4ef4995745a440e6f2ab95f1997cd1855a416053437cbfc9c111912",
+    "6fa9c7c437916e70934cc97fbfb868292b75694720a6f71e3b8439d19b95706b",
+    "99adf668046ceeb34550e1289282ce381d676c219eb1ecbf0dc2f748eabd6658"
+  ],
+  "config_sha": "c139c68b443c92d005fb776aaf347b16a4aebb4ec7ffd39596e8c8d1c70911e3",
+  "samples": [
+    {
+      "timing_ms": {
+        "A": [
+          292.6539619220421,
+          295.36370607092977
+        ],
+        "B": [
+          8.797515998594463,
+          8.671164978295565
+        ]
+      },
+      "n": 12582912,
+      "dtype": "torch.bfloat16",
+      "first": [
+        1,
+        3,
+        4,
+        384,
+        384
+      ],
+      "last": [
+        1,
+        3,
+        4,
+        160,
+        160
+      ],
+      "shape": [
+        1,
+        3,
+        4,
+        1024,
+        1024
+      ],
+      "mismatches": 0,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "baseline_ms": 396.32092497777194,
+      "guarded_ms": 11.012697010301054
+    },
+    {
+      "timing_ms": {
+        "A": [
+          297.4818169604987,
+          295.19902588799596
+        ],
+        "B": [
+          8.801185991615057,
+          8.676295983605087
+        ]
+      },
+      "n": 12582912,
+      "dtype": "torch.bfloat16",
+      "first": [
+        1,
+        3,
+        4,
+        384,
+        384
+      ],
+      "last": [
+        1,
+        3,
+        4,
+        160,
+        160
+      ],
+      "shape": [
+        1,
+        3,
+        4,
+        1024,
+        1024
+      ],
+      "mismatches": 0,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "baseline_ms": 307.9462619498372,
+      "guarded_ms": 8.965966990217566
+    },
+    {
+      "timing_ms": {
+        "A": [
+          296.40960204415023,
+          298.51899296045303
+        ],
+        "B": [
+          9.046636987477541,
+          8.810966042801738
+        ]
+      },
+      "n": 12582912,
+      "dtype": "torch.bfloat16",
+      "first": [
+        1,
+        3,
+        4,
+        384,
+        384
+      ],
+      "last": [
+        1,
+        3,
+        4,
+        160,
+        160
+      ],
+      "shape": [
+        1,
+        3,
+        4,
+        1024,
+        1024
+      ],
+      "mismatches": 0,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "baseline_ms": 295.4952570144087,
+      "guarded_ms": 9.04582696966827
+    },
+    {
+      "timing_ms": {
+        "A": [
+          296.69427301269025,
+          293.47475699614733
+        ],
+        "B": [
+          8.780415984801948,
+          8.657805970869958
+        ]
+      },
+      "n": 12582912,
+      "dtype": "torch.bfloat16",
+      "first": [
+        1,
+        3,
+        4,
+        384,
+        384
+      ],
+      "last": [
+        1,
+        3,
+        4,
+        160,
+        160
+      ],
+      "shape": [
+        1,
+        3,
+        4,
+        1024,
+        1024
+      ],
+      "mismatches": 0,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "baseline_ms": 294.13350007962435,
+      "guarded_ms": 8.861185982823372
+    }
+  ],
+  "grid_dtype": "torch.bfloat16",
+  "grid_size": [
+    4,
+    4
+  ],
+  "blend": {
+    "blend_extent": 96,
+    "row_limit": 288
+  },
+  "decoder_dtype": "torch.float16",
+  "elementwise": [
+    {
+      "dtype": "torch.float16",
+      "method": "blend_h",
+      "extent": 96,
+      "neq": 0
+    },
+    {
+      "dtype": "torch.float16",
+      "method": "blend_v",
+      "extent": 6,
+      "neq": 0
+    },
+    {
+      "dtype": "torch.float16",
+      "method": "blend_t",
+      "extent": 3,
+      "neq": 0
+    },
+    {
+      "dtype": "torch.float16",
+      "method": "blend_h",
+      "extent": 0,
+      "neq": 0
+    },
+    {
+      "dtype": "torch.float32",
+      "method": "blend_h",
+      "extent": 96,
+      "neq": 0
+    },
+    {
+      "dtype": "torch.float32",
+      "method": "blend_v",
+      "extent": 6,
+      "neq": 0
+    },
+    {
+      "dtype": "torch.float32",
+      "method": "blend_t",
+      "extent": 3,
+      "neq": 0
+    },
+    {
+      "dtype": "torch.float32",
+      "method": "blend_h",
+      "extent": 0,
+      "neq": 0
+    },
+    {
+      "dtype": "torch.bfloat16",
+      "method": "blend_h",
+      "extent": 96,
+      "neq": 0
+    },
+    {
+      "dtype": "torch.bfloat16",
+      "method": "blend_v",
+      "extent": 6,
+      "neq": 0
+    },
+    {
+      "dtype": "torch.bfloat16",
+      "method": "blend_t",
+      "extent": 3,
+      "neq": 0
+    },
+    {
+      "dtype": "torch.bfloat16",
+      "method": "blend_h",
+      "extent": 0,
+      "neq": 0
+    }
+  ]
+}

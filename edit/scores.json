@@ -1,0 +1,158 @@
+{
+  "device": "Ascend910B2",
+  "reference": "hunyuan_image3_dit_distill_it2i_ref_npu.png",
+  "reference_sha256": "b53140cd7518b4e5ba7dc807f076e0415ca784e8c31fc467d36c9ae80bf6496b",
+  "threshold": {
+    "ssim": 0.95,
+    "psnr": 29.0
+  },
+  "rows": {
+    "A": {
+      "sha": "7596dbb5b9cf5b4e0c84caf6873ee52f97055b1b",
+      "tiled": false,
+      "ssim": 0.9806480407714844,
+      "psnr": 32.29379653930664,
+      "exit_code": 0,
+      "image": "A.png",
+      "png_sha256": "6df2d94f9f8bbef879b76330f848f1455ccc80e91b4dcb8eafb42bef1b6e22dc",
+      "methods": [
+        "decode",
+        "encode"
+      ],
+      "blend_dtypes": []
+    },
+    "B": {
+      "sha": "17f708e7087621ae2977a574bc7313eeff4fe888",
+      "tiled": false,
+      "ssim": 0.9735238552093506,
+      "psnr": 31.993316650390625,
+      "exit_code": 0,
+      "image": "B.png",
+      "png_sha256": "cd814716f96397e2ee320df746540cd131c3e72fcde79109fe545457af0f9d39",
+      "methods": [
+        "decode",
+        "encode"
+      ],
+      "blend_dtypes": []
+    },
+    "Bt": {
+      "sha": "17f708e7087621ae2977a574bc7313eeff4fe888",
+      "tiled": true,
+      "ssim": 0.9176741242408752,
+      "psnr": 25.88953399658203,
+      "exit_code": 1,
+      "image": "Bt.png",
+      "png_sha256": "37d23369825fd7478c48400ee68761c00417ac2361fcc002a1b93a7a167882e9",
+      "methods": [
+        "_blend",
+        "blend_h",
+        "blend_v",
+        "decode",
+        "encode",
+        "spatial_tiled_decode",
+        "spatial_tiled_encode"
+      ],
+      "blend_dtypes": [
+        "torch.float16"
+      ]
+    },
+    "At": {
+      "sha": "7596dbb5b9cf5b4e0c84caf6873ee52f97055b1b",
+      "tiled": true,
+      "ssim": 0.9275710582733154,
+      "psnr": 27.40757179260254,
+      "exit_code": 1,
+      "image": "At.png",
+      "png_sha256": "df00d5d609f9b5d24091de27c30bcd586faff5ce7b6e542437f6862db1bf044d",
+      "methods": [
+        "blend_h",
+        "blend_v",
+        "decode",
+        "encode",
+        "spatial_tiled_decode",
+        "spatial_tiled_encode"
+      ],
+      "blend_dtypes": [
+        "torch.float16"
+      ]
+    },
+    "A4": {
+      "sha": "7596dbb5b9cf5b4e0c84caf6873ee52f97055b1b",
+      "tiled": true,
+      "ssim": 0.9389907717704773,
+      "psnr": 29.222322463989258,
+      "exit_code": 1,
+      "image": "A4.png",
+      "png_sha256": "a7e51eeb42468ab0fa5305bd82c45cb98e1bb5e2a7248fd55d513fc48e959ef1",
+      "methods": [
+        "blend_h",
+        "blend_v",
+        "decode",
+        "encode",
+        "encode_tile_merge",
+        "encode_tile_split",
+        "spatial_tiled_decode",
+        "spatial_tiled_encode",
+        "tile_merge",
+        "tile_split"
+      ],
+      "blend_dtypes": [
+        "torch.bfloat16"
+      ]
+    },
+    "B4": {
+      "sha": "17f708e7087621ae2977a574bc7313eeff4fe888",
+      "tiled": true,
+      "ssim": 0.9133071899414062,
+      "psnr": 25.40760040283203,
+      "exit_code": 1,
+      "image": "B4.png",
+      "png_sha256": "c264c1c3369c138266eae77e5edc0f6e2216ccdbd9a87d991bac20a260f0a925",
+      "methods": [
+        "_blend",
+        "blend_h",
+        "blend_v",
+        "decode",
+        "encode",
+        "encode_tile_merge",
+        "encode_tile_split",
+        "spatial_tiled_decode",
+        "spatial_tiled_encode",
+        "tile_merge",
+        "tile_split"
+      ],
+      "blend_dtypes": [
+        "torch.bfloat16"
+      ]
+    }
+  },
+  "pairs": {
+    "A-B": {
+      "ssim": 0.9891760945320129,
+      "psnr": 36.47858810424805,
+      "max_abs": 136,
+      "mae": 1.8298491753472221,
+      "different_values": 2171193,
+      "prediction": "6df2d94f9f8bbef879b76330f848f1455ccc80e91b4dcb8eafb42bef1b6e22dc",
+      "reference": "cd814716f96397e2ee320df746540cd131c3e72fcde79109fe545457af0f9d39"
+    },
+    "At-Bt": {
+      "ssim": 0.9632655382156372,
+      "psnr": 28.04829216003418,
+      "max_abs": 209,
+      "mae": 3.022284794560185,
+      "different_values": 2006254,
+      "prediction": "df00d5d609f9b5d24091de27c30bcd586faff5ce7b6e542437f6862db1bf044d",
+      "reference": "37d23369825fd7478c48400ee68761c00417ac2361fcc002a1b93a7a167882e9"
+    },
+    "A4-B4": {
+      "ssim": 0.9524018168449402,
+      "psnr": 26.532567977905273,
+      "max_abs": 215,
+      "mae": 3.5542979600694444,
+      "different_values": 1955994,
+      "prediction": "a7e51eeb42468ab0fa5305bd82c45cb98e1bb5e2a7248fd55d513fc48e959ef1",
+      "reference": "c264c1c3369c138266eae77e5edc0f6e2216ccdbd9a87d991bac20a260f0a925"
+    }
+  }
+}

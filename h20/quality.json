@@ -1,0 +1,106 @@
+{
+  "A-B": [
+    {
+      "ssim": 0.9999709518977462,
+      "psnr": 74.75174362657299,
+      "changed_pixels": 6773,
+      "max_channel_delta": 2
+    },
+    {
+      "ssim": 0.9999711742834784,
+      "psnr": 74.0716901278296,
+      "changed_pixels": 7900,
+      "max_channel_delta": 2
+    },
+    {
+      "ssim": 0.9999743985294627,
+      "psnr": 73.56366042538714,
+      "changed_pixels": 8835,
+      "max_channel_delta": 2
+    },
+    {
+      "ssim": 0.9999825239205715,
+      "psnr": 74.0484382977477,
+      "changed_pixels": 7927,
+      "max_channel_delta": 2
+    }
+  ],
+  "A2-B2": [
+    {
+      "ssim": 0.9999813448491306,
+      "psnr": 76.9118652312439,
+      "changed_pixels": 4111,
+      "max_channel_delta": 1
+    },
+    {
+      "ssim": 0.9999820886649785,
+      "psnr": 76.82923834287224,
+      "changed_pixels": 4182,
+      "max_channel_delta": 2
+    },
+    {
+      "ssim": 0.999985042298314,
+      "psnr": 76.33468377447295,
+      "changed_pixels": 4632,
+      "max_channel_delta": 2
+    },
+    {
+      "ssim": 0.9999903587828906,
+      "psnr": 77.70472054076323,
+      "changed_pixels": 3400,
+      "max_channel_delta": 2
+    }
+  ],
+  "A-A2": [
+    {
+      "ssim": 0.9999830021364735,
+      "psnr": 76.65772464146055,
+      "changed_pixels": 4398,
+      "max_channel_delta": 1
+    },
+    {
+      "ssim": 0.999982924772478,
+      "psnr": 75.6214843544293,
+      "changed_pixels": 5562,
+      "max_channel_delta": 2
+    },
+    {
+      "ssim": 0.9999831732414025,
+      "psnr": 74.36609724188125,
+      "changed_pixels": 7415,
+      "max_channel_delta": 2
+    },
+    {
+      "ssim": 0.9999876290370872,
+      "psnr": 74.71260635898227,
+      "changed_pixels": 6846,
+      "max_channel_delta": 2
+    }
+  ],
+  "B-B2": [
+    {
+      "ssim": 0.9999927787770101,
+      "psnr": 80.40821852221873,
+      "changed_pixels": 1853,
+      "max_channel_delta": 1
+    },
+    {
+      "ssim": 0.9999930555287359,
+      "psnr": 80.09554440230986,
+      "changed_pixels": 1994,
+      "max_channel_delta": 1
+    },
+    {
+      "ssim": 0.9999933275960013,
+      "psnr": 77.83171627995858,
+      "changed_pixels": 3341,
+      "max_channel_delta": 1
+    },
+    {
+      "ssim": 0.9999949324573333,
+      "psnr": 79.01544876828287,
+      "changed_pixels": 2545,
+      "max_channel_delta": 2
+    }
+  ]
+}

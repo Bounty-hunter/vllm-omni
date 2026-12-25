@@ -1,0 +1,78 @@
+[
+  {
+    "name": "test_hunyuan_vae_blend_matches_scalar_loop[blend_h--1-96-dtype0-cuda]",
+    "seconds": "0.260",
+    "status": "fail",
+    "mismatch": [
+      "Mismatched elements: 2599 / 9408 (27.6%)"
+    ]
+  },
+  {
+    "name": "test_hunyuan_vae_blend_matches_scalar_loop[blend_h--1-96-dtype1-cuda]",
+    "seconds": "0.009",
+    "status": "pass",
+    "mismatch": []
+  },
+  {
+    "name": "test_hunyuan_vae_blend_matches_scalar_loop[blend_h--1-96-dtype2-cuda]",
+    "seconds": "0.006",
+    "status": "fail",
+    "mismatch": [
+      "Mismatched elements: 77 / 9408 (0.8%)"
+    ]
+  },
+  {
+    "name": "test_hunyuan_vae_blend_matches_scalar_loop[blend_v--2-6-dtype0-cuda]",
+    "seconds": "0.003",
+    "status": "pass",
+    "mismatch": []
+  },
+  {
+    "name": "test_hunyuan_vae_blend_matches_scalar_loop[blend_v--2-6-dtype1-cuda]",
+    "seconds": "0.003",
+    "status": "pass",
+    "mismatch": []
+  },
+  {
+    "name": "test_hunyuan_vae_blend_matches_scalar_loop[blend_v--2-6-dtype2-cuda]",
+    "seconds": "0.004",
+    "status": "pass",
+    "mismatch": []
+  },
+  {
+    "name": "test_hunyuan_vae_blend_matches_scalar_loop[blend_t--3-3-dtype0-cuda]",
+    "seconds": "0.003",
+    "status": "pass",
+    "mismatch": []
+  },
+  {
+    "name": "test_hunyuan_vae_blend_matches_scalar_loop[blend_t--3-3-dtype1-cuda]",
+    "seconds": "0.003",
+    "status": "pass",
+    "mismatch": []
+  },
+  {
+    "name": "test_hunyuan_vae_blend_matches_scalar_loop[blend_t--3-3-dtype2-cuda]",
+    "seconds": "0.003",
+    "status": "pass",
+    "mismatch": []
+  },
+  {
+    "name": "test_hunyuan_vae_blend_matches_scalar_loop[blend_h--1-0-dtype0-cuda]",
+    "seconds": "0.003",
+    "status": "pass",
+    "mismatch": []
+  },
+  {
+    "name": "test_hunyuan_vae_blend_matches_scalar_loop[blend_h--1-0-dtype1-cuda]",
+    "seconds": "0.003",
+    "status": "pass",
+    "mismatch": []
+  },
+  {
+    "name": "test_hunyuan_vae_blend_matches_scalar_loop[blend_h--1-0-dtype2-cuda]",
+    "seconds": "0.003",
+    "status": "pass",
+    "mismatch": []
+  }
+]

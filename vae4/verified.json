@@ -1,0 +1,139 @@
+{
+  "A": {
+    "n": 12,
+    "mean": 522.3733317057291,
+    "median": 521.9457702636719,
+    "p95": 523.9502990722656,
+    "sd": 1.0361016333387976
+  },
+  "B": {
+    "n": 12,
+    "mean": 454.54988861083984,
+    "median": 454.4294128417969,
+    "p95": 455.0156936645508,
+    "sd": 0.3726699351217007,
+    "reduction_pct": 12.93551193791027
+  },
+  "C": {
+    "n": 12,
+    "mean": 454.9276301066081,
+    "median": 454.8451385498047,
+    "p95": 455.62682189941404,
+    "sd": 0.4786859684126429,
+    "reduction_pct": 12.855862723050693
+  },
+  "images_repeat": {
+    "bf16_changed": 0,
+    "bf16_count": 12582912,
+    "max_abs": 0.0,
+    "rgb_changed": 0,
+    "rgb_pixels": 4194304,
+    "rgb_max": 0,
+    "details": [
+      {
+        "identical": true,
+        "changed_pixels": 0,
+        "max_abs": 0,
+        "ssim": 1.0,
+        "psnr": null
+      },
+      {
+        "identical": true,
+        "changed_pixels": 0,
+        "max_abs": 0,
+        "ssim": 1.0,
+        "psnr": null
+      },
+      {
+        "identical": true,
+        "changed_pixels": 0,
+        "max_abs": 0,
+        "ssim": 1.0,
+        "psnr": null
+      },
+      {
+        "identical": true,
+        "changed_pixels": 0,
+        "max_abs": 0,
+        "ssim": 1.0,
+        "psnr": null
+      }
+    ]
+  },
+  "images_B": {
+    "bf16_changed": 46477,
+    "bf16_count": 12582912,
+    "max_abs": 0.01171875,
+    "rgb_changed": 15390,
+    "rgb_pixels": 4194304,
+    "rgb_max": 2,
+    "details": [
+      {
+        "identical": false,
+        "changed_pixels": 3884,
+        "max_abs": 1,
+        "ssim": 0.9999823823915214,
+        "psnr": 77.15525817065097
+      },
+      {
+        "identical": false,
+        "changed_pixels": 3883,
+        "max_abs": 2,
+        "ssim": 0.9999833497617869,
+        "psnr": 77.14094499185751
+      },
+      {
+        "identical": false,
+        "changed_pixels": 4398,
+        "max_abs": 2,
+        "ssim": 0.9999852740518538,
+        "psnr": 76.53076574662089
+      },
+      {
+        "identical": false,
+        "changed_pixels": 3225,
+        "max_abs": 1,
+        "ssim": 0.999990784585414,
+        "psnr": 77.92024459940421
+      }
+    ]
+  },
+  "images_C": {
+    "bf16_changed": 0,
+    "bf16_count": 12582912,
+    "max_abs": 0.0,
+    "rgb_changed": 0,
+    "rgb_pixels": 4194304,
+    "rgb_max": 0,
+    "details": [
+      {
+        "identical": true,
+        "changed_pixels": 0,
+        "max_abs": 0,
+        "ssim": 1.0,
+        "psnr": null
+      },
+      {
+        "identical": true,
+        "changed_pixels": 0,
+        "max_abs": 0,
+        "ssim": 1.0,
+        "psnr": null
+      },
+      {
+        "identical": true,
+        "changed_pixels": 0,
+        "max_abs": 0,
+        "ssim": 1.0,
+        "psnr": null
+      },
+      {
+        "identical": true,
+        "changed_pixels": 0,
+        "max_abs": 0,
+        "ssim": 1.0,
+        "psnr": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "base": "7596dbb5b9cf5b4e0c84caf6873ee52f97055b1b",
+  "head": "a688d4f7e2fa9ee595584322ec5e96302bfa77f5",
+  "old": "17f708e7087621ae2977a574bc7313eeff4fe888",
+  "candidate_sha256": "101d967b6f80ca113c46e87e28bee222de1642cb3b2abedeae4dbe77de3e9a1d",
+  "candidate_ast_identical": true,
+  "module_sha256": "b46daed66428edf65a232ef517546ee409bce912409802905febae30b6e20057"
+}

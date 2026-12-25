@@ -1,0 +1,10 @@
+{
+  "model": "tencent/HunyuanImage-3.0-Instruct-Distil",
+  "GPU_checkpoint_revision": "c8ffd07206f1b843697606968196e8f59f8ff38c",
+  "commits": {
+    "A": "7596dbb5b9cf5b4e0c84caf6873ee52f97055b1b",
+    "B": "17f708e7087621ae2977a574bc7313eeff4fe888",
+    "C": "a688d4f7e2fa9ee595584322ec5e96302bfa77f5"
+  },
+  "config_sha256": "c139c68b443c92d005fb776aaf347b16a4aebb4ec7ffd39596e8c8d1c70911e3"
+}
