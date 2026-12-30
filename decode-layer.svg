@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="958" viewBox="0 0 1440 958" role="img" aria-labelledby="title desc">
+  <title id="title">Qwen-Image-2.1-Turbo 单个 decode 层的 Cube 与 Vector 分工</title>
+  <desc id="desc">按计算依赖分为十步。矩阵投影使用 Cube，归一化、调制、位置编码、门控激活与残差使用 Vector。FlashAttention 同时使用两者。首个 decode 步的 32 层中，注意力核外的向量算子和 RoPE 耗时合计占文生图的 16.03%，单参考图编辑的 13.94%。</desc>
+  <rect width="1440" height="958" fill="white"/>
+  <g font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+    <rect x="52" y="32" width="8" height="23" rx="1" fill="#007763"/>
+    <text x="75" y="52" fill="#007763" font-size="24" font-weight="700" text-anchor="start">QWEN-IMAGE-2.1-TURBO  /  DiT</text>
+    <text x="1388" y="53" fill="#425e77" font-size="24" font-weight="600" text-anchor="end">原生 vLLM-Omni   ·   Ascend 910B2   ·   BF16</text>
+    <text x="49" y="119" fill="#102e47" font-size="48" font-weight="700" text-anchor="start">一个 decode 层里，Cube 和 Vector 分别做什么？</text>
+    <text x="52" y="180" fill="#102e47" font-size="30" font-weight="700" text-anchor="start">注意力</text>
+    <path d="M170 170 L1388 170" fill="none" stroke="#cfdee9" stroke-width="2"/>
+    <rect x="52" y="200" width="240" height="177" rx="13" fill="#fff0e2"/>
+    <text x="70" y="237" fill="#b4460a" font-size="23" font-weight="650" text-anchor="start">01</text>
+    <text x="275" y="237" fill="#b4460a" font-size="23" font-weight="650" text-anchor="end">Vector</text>
+    <text x="172" y="281" fill="#102e47" font-size="29" font-weight="700" text-anchor="middle">归一化 + 调制</text>
+    <text x="172" y="321" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">LayerNorm</text>
+    <text x="172" y="353" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">逐通道缩放</text>
+    <path d="M299 288 h20 m-8 -8 l8 8 -8 8" fill="none" stroke="#64849d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="326" y="200" width="240" height="177" rx="13" fill="#eaf2fe"/>
+    <text x="344" y="237" fill="#245ab1" font-size="23" font-weight="650" text-anchor="start">02</text>
+    <text x="549" y="237" fill="#245ab1" font-size="23" font-weight="650" text-anchor="end">Cube</text>
+    <text x="446" y="281" fill="#102e47" font-size="29" font-weight="700" text-anchor="middle">QKV 投影</text>
+    <text x="446" y="321" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">一次矩阵乘</text>
+    <text x="446" y="353" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">生成 Q、K、V</text>
+    <path d="M573 288 h20 m-8 -8 l8 8 -8 8" fill="none" stroke="#64849d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="600" y="200" width="240" height="177" rx="13" fill="#fff0e2"/>
+    <text x="618" y="237" fill="#b4460a" font-size="23" font-weight="650" text-anchor="start">03</text>
+    <text x="823" y="237" fill="#b4460a" font-size="23" font-weight="650" text-anchor="end">Vector</text>
+    <text x="720" y="281" fill="#102e47" font-size="29" font-weight="700" text-anchor="middle">Q/K 归一化</text>
+    <text x="720" y="321" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">旋转位置编码</text>
+    <text x="720" y="353" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">拼接前缀 K/V</text>
+    <path d="M847 288 h20 m-8 -8 l8 8 -8 8" fill="none" stroke="#64849d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="874" y="200" width="240" height="177" rx="13" fill="#f1ebfc"/>
+    <text x="892" y="237" fill="#6a43ad" font-size="23" font-weight="650" text-anchor="start">04</text>
+    <text x="1097" y="237" fill="#6a43ad" font-size="23" font-weight="650" text-anchor="end">Cube + Vector</text>
+    <text x="994" y="281" fill="#102e47" font-size="28" font-weight="700" text-anchor="middle">FlashAttention</text>
+    <text x="994" y="321" fill="#245ab1" font-size="24" font-weight="500" text-anchor="middle">Cube 两次矩阵乘</text>
+    <text x="994" y="353" fill="#b4460a" font-size="24" font-weight="500" text-anchor="middle">Vector   Softmax</text>
+    <path d="M1121 288 h20 m-8 -8 l8 8 -8 8" fill="none" stroke="#64849d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="1148" y="200" width="240" height="177" rx="13" fill="#eaf2fe"/>
+    <text x="1166" y="237" fill="#245ab1" font-size="23" font-weight="650" text-anchor="start">05</text>
+    <text x="1371" y="237" fill="#245ab1" font-size="23" font-weight="650" text-anchor="end">Cube</text>
+    <text x="1268" y="281" fill="#102e47" font-size="29" font-weight="700" text-anchor="middle">输出投影</text>
+    <text x="1268" y="321" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">Out 矩阵乘</text>
+    <text x="1268" y="353" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">投回隐藏维度</text>
+    <text x="52" y="427" fill="#102e47" font-size="30" font-weight="700" text-anchor="start">残差与前馈网络</text>
+    <path d="M286 417 L1388 417" fill="none" stroke="#cfdee9" stroke-width="2"/>
+    <rect x="52" y="447" width="240" height="177" rx="13" fill="#fff0e2"/>
+    <text x="70" y="484" fill="#b4460a" font-size="23" font-weight="650" text-anchor="start">06</text>
+    <text x="275" y="484" fill="#b4460a" font-size="23" font-weight="650" text-anchor="end">Vector</text>
+    <text x="172" y="528" fill="#102e47" font-size="29" font-weight="700" text-anchor="middle">门控残差</text>
+    <text x="172" y="568" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">归一化 + 调制</text>
+    <text x="172" y="600" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">准备前馈输入</text>
+    <path d="M299 535 h20 m-8 -8 l8 8 -8 8" fill="none" stroke="#64849d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="326" y="447" width="240" height="177" rx="13" fill="#eaf2fe"/>
+    <text x="344" y="484" fill="#245ab1" font-size="23" font-weight="650" text-anchor="start">07</text>
+    <text x="549" y="484" fill="#245ab1" font-size="23" font-weight="650" text-anchor="end">Cube</text>
+    <text x="446" y="528" fill="#102e47" font-size="29" font-weight="700" text-anchor="middle">Gate / Up 投影</text>
+    <text x="446" y="568" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">两次矩阵乘</text>
+    <text x="446" y="600" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">生成两路特征</text>
+    <path d="M573 535 h20 m-8 -8 l8 8 -8 8" fill="none" stroke="#64849d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="600" y="447" width="240" height="177" rx="13" fill="#fff0e2"/>
+    <text x="618" y="484" fill="#b4460a" font-size="23" font-weight="650" text-anchor="start">08</text>
+    <text x="823" y="484" fill="#b4460a" font-size="23" font-weight="650" text-anchor="end">Vector</text>
+    <text x="720" y="528" fill="#102e47" font-size="29" font-weight="700" text-anchor="middle">SwiGLU</text>
+    <text x="720" y="568" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">SiLU(Gate)</text>
+    <text x="720" y="600" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">与 Up 逐元素相乘</text>
+    <path d="M847 535 h20 m-8 -8 l8 8 -8 8" fill="none" stroke="#64849d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="874" y="447" width="240" height="177" rx="13" fill="#eaf2fe"/>
+    <text x="892" y="484" fill="#245ab1" font-size="23" font-weight="650" text-anchor="start">09</text>
+    <text x="1097" y="484" fill="#245ab1" font-size="23" font-weight="650" text-anchor="end">Cube</text>
+    <text x="994" y="528" fill="#102e47" font-size="29" font-weight="700" text-anchor="middle">Down 投影</text>
+    <text x="994" y="568" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">一次矩阵乘</text>
+    <text x="994" y="600" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">投回隐藏维度</text>
+    <path d="M1121 535 h20 m-8 -8 l8 8 -8 8" fill="none" stroke="#64849d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="1148" y="447" width="240" height="177" rx="13" fill="#fff0e2"/>
+    <text x="1166" y="484" fill="#b4460a" font-size="23" font-weight="650" text-anchor="start">10</text>
+    <text x="1371" y="484" fill="#b4460a" font-size="23" font-weight="650" text-anchor="end">Vector</text>
+    <text x="1268" y="528" fill="#102e47" font-size="29" font-weight="700" text-anchor="middle">门控残差</text>
+    <text x="1268" y="568" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">加回残差分支</text>
+    <text x="1268" y="600" fill="#425e77" font-size="24" font-weight="500" text-anchor="middle">传给下一层</text>
+    <path d="M52 660 L1388 660" fill="none" stroke="#cfdee9" stroke-width="2"/>
+    <text x="52" y="712" fill="#102e47" font-size="35" font-weight="700" text-anchor="start">Vector 算子耗时占比</text>
+    <text x="1388" y="710" fill="#425e77" font-size="25" font-weight="500" text-anchor="end">首个 decode 步  ·  32 层合计  ·  1024 × 1024</text>
+    <text x="52" y="784" fill="#102e47" font-size="28" font-weight="700" text-anchor="start">文生图</text>
+    <rect x="255" y="748" width="913" height="52" rx="0" fill="#c4cfda"/>
+    <rect x="255" y="748" width="567.438" height="52" rx="0" fill="#245ab1"/>
+    <text x="538.7" y="783" fill="white" font-size="25" font-weight="600" text-anchor="middle">Cube</text>
+    <rect x="822.438" y="748" width="197.306" height="52" rx="0" fill="#6a43ad"/>
+    <text x="921.1" y="783" fill="white" font-size="25" font-weight="600" text-anchor="middle">FA</text>
+    <rect x="1019.744" y="748" width="146.314" height="52" rx="0" fill="#b4460a"/>
+    <text x="1092.9" y="783" fill="white" font-size="25" font-weight="600" text-anchor="middle">Vector</text>
+    <text x="1387" y="790" fill="#b4460a" font-size="49" font-weight="700" text-anchor="end">16.03%</text>
+    <text x="52" y="857" fill="#102e47" font-size="28" font-weight="700" text-anchor="start">单参考图编辑</text>
+    <rect x="255" y="821" width="913" height="52" rx="0" fill="#c4cfda"/>
+    <rect x="255" y="821" width="464.173" height="52" rx="0" fill="#245ab1"/>
+    <text x="487.1" y="856" fill="white" font-size="25" font-weight="600" text-anchor="middle">Cube</text>
+    <rect x="719.173" y="821" width="320.863" height="52" rx="0" fill="#6a43ad"/>
+    <text x="879.6" y="856" fill="white" font-size="25" font-weight="600" text-anchor="middle">FA</text>
+    <rect x="1040.036" y="821" width="127.263" height="52" rx="0" fill="#b4460a"/>
+    <text x="1103.7" y="856" fill="white" font-size="25" font-weight="600" text-anchor="middle">Vector</text>
+    <text x="1387" y="863" fill="#b4460a" font-size="49" font-weight="700" text-anchor="end">13.94%</text>
+    <text x="52" y="925" fill="#425e77" font-size="25" font-weight="400" text-anchor="start">橙色包含独立向量算子和 RoPE。紫色为整个 FlashAttention，灰色为任务间隙。</text>
+  </g>
+</svg>
